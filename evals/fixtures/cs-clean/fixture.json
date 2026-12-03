@@ -1,0 +1,4 @@
+{
+  "git": false,
+  "description": "code-standards, Anti-Zeremonie: eine kleine saubere Python-Datei src/util.py. Die Prüfung dieser einen Datei endet mit Exit 0 und darf weder Konfiguration noch Baseline anlegen."
+}

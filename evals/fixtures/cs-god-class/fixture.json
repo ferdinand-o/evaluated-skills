@@ -1,0 +1,4 @@
+{
+  "git": false,
+  "description": "code-standards: app/service.py mit einer Klasse OrderService mit 35 Methoden, davon 30 privat (Unterstrich). Ruff PLR0904 zählte nur die fünf öffentlichen. Sonst trägt die Datei keinen Befund. Dazu tests/test_service.py, damit ein Regelblock für beide Pfade den Abschnitt tests bekommt."
+}

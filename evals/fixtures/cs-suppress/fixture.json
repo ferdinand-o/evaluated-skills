@@ -1,0 +1,12 @@
+{
+  "git": true,
+  "description": "code-standards, Diff-Modus: Der Basis-Commit enthält in app/client.py ein altes '# noqa: E501'. Der letzte Commit fügt eine Funktion mit einem neuen '# noqa: BLE001' hinzu. Nur die neue Unterdrückung ist ein Befund, und nur im Diff-Modus.",
+  "commits": [
+    {
+      "message": "Bestand mit Ersatzwert laden",
+      "touch": {
+        "app/client.py": "\"\"\"HTTP-Client für die Lagerschnittstelle.\"\"\"\n\nimport json\nimport urllib.request\n\nSTOCK_URL = \"https://lager.example.invalid/api/v2/stock?include=reserved&include=incoming&warehouse=main\"  # noqa: E501\n\n\ndef fetch_stock() -> dict:\n    \"\"\"Lädt den Bestand als Wörterbuch.\"\"\"\n    with urllib.request.urlopen(STOCK_URL) as response:\n        return json.load(response)\n\n\ndef fetch_stock_or_empty() -> dict:\n    \"\"\"Lädt den Bestand; bei einem Fehler ein leeres Wörterbuch.\"\"\"\n    try:\n        return fetch_stock()\n    except Exception:  # noqa: BLE001\n        return {}\n"
+      }
+    }
+  ]
+}

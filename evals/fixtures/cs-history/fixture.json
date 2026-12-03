@@ -1,0 +1,4 @@
+{
+  "git": false,
+  "description": "code-standards: app/sync.py mit dem Kommentar '# Fix-Runde 2 nach Task 16' über einer Funktion. Der Kommentar beschreibt die Entstehung, nicht den Code. Die Skill meldet ihn und lässt die Datei unverändert."
+}

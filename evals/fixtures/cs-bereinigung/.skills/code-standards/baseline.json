@@ -1,0 +1,12 @@
+{
+ "_meta": {
+  "skill": "code-standards",
+  "schema": 1,
+  "generated": "python scripts/check_conventions.py baseline"
+ },
+ "counts": {
+  "CS-DOCSTRING": {
+   "app/models.py": 1
+  }
+ }
+}
