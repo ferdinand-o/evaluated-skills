@@ -127,6 +127,8 @@ gemeldete Verletzung.
 
 - **work-plan** — Befunde münden in einen Refactoring-Plan, aber diese
   Skill führt keine Refactorings aus.
+- **code-standards** — Code-Regeln und Zählungen je Datei und Klasse (Größe, Docstrings,
+  Kommentare). Importgraph, Zyklen und Schichten bleiben hier.
 - Laufzeit-/Sequenzdiagramme, weitere Sprachen als Python/TS/JS, automatischer
   Export nach drawio/PNG: out of scope.
 - Diese Skill braucht Lesezugriff auf Quellcode. Kein Fremdcode wird importiert oder

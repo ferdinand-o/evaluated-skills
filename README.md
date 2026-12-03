@@ -30,7 +30,8 @@ list; once installed, skills are namespaced by plugin, e.g. `evaluated-dev:hando
 Claude Code 2.1.275 on, one line per plugin adds marketplace and plugin together:
 
 - `/plugin install evaluated-dev --marketplace ferdinand-o/evaluated-skills` — development, always
-  on: architecture-map, debug-ledger, decide, deep-review, dev-report, feature-spec, handoff,
+  on: architecture-map, code-standards, debug-ledger, decide, deep-review, dev-report, feature-spec,
+  handoff,
   rest-api-architect, review-context, sql-schema-architect, subagent-dev, test-first,
   testing-strategy, work-plan.
 - `/plugin install evaluated-setup --marketplace ferdinand-o/evaluated-skills` — Claude Code setup,
@@ -65,9 +66,9 @@ With older versions, first run `/plugin marketplace add ferdinand-o/evaluated-sk
 - ui-architect, enterprise-ui and motion-landing are replaced by `ui-everything`. Folder, spec and
   evals stay in the repo; only the plugin membership is gone.
 
-**Project copies.** `.claude/skills/` holds eleven skills for working on this repo:
-impl-plan, skill-forge and nine from `evaluated-dev` (all except rest-api-architect,
-sql-schema-architect, test-first and work-plan). The original is always `skills/<name>/`;
+**Project copies.** `.claude/skills/` holds twelve skills for working on this repo:
+impl-plan, skill-forge and ten from `evaluated-dev` (all except code-standards,
+rest-api-architect, sql-schema-architect, test-first and work-plan). The original is always `skills/<name>/`;
 `scripts/sync_skills.py` mirrors the skills in its `PROJECT_SKILLS` table, and
 `python3 scripts/sync_skills.py --check` reports every copy that has drifted. The
 committed `.claude/settings.json` turns `evaluated-dev@evaluated-skills` off inside this repo so the
@@ -109,6 +110,7 @@ also carries a delimitation clause against its two strongest competitors.
 | implement new behaviour, regression test after diagnosis | test-first | testing-strategy (which tests are missing), debug-ledger (diagnosis first), superpowers:test-driven-development (doctrine without evidence) |
 | review a diff, also a small diff or a path | `/code-review` (built in) | deep-review (on small diffs and paths the same findings at 2.0 to 8.2 times the cost, acceptance B in Spec 28; only when proof per packet is asked for explicitly, a path via `--path`), review-context (collects context and the intended behaviour, does not review) |
 | thorough review of a large range or a checkpoint (branch, plan checkpoint, with evidence per packet) | deep-review — on large diffs more findings than `/code-review` at 3.9 to 5.1 times the cost (acceptance B, Spec 28); `plan` states the number of reviews up front | `/code-review` over everything (loses findings in large ranges), review-context, subagent-dev (sets the checkpoints, does not review) |
+| ask for the code rules, check conventions, rule block for a task, clean-up mode ("prüfe die Konventionen", "welche Code-Regeln gelten") | code-standards | `/code-review` and deep-review (judge bugs in a diff, do not count against limits), setup-repo (wires linters and the check command), `/simplify` (cleans code up), architecture-map (import graph, cycles), testing-strategy (which tests are missing) |
 | security | `/security-review`, trailofbits | all skills of this collection; deep-review passes focus `security` on to `/security-review` when its scope covers the range and is no security skill |
 | UI: style and tokens | ui-architect | enterprise-ui (product UI), motion-landing (motion) |
 | UI: product surfaces, tables, forms | enterprise-ui | ui-architect (marketing/brand) |

@@ -1,0 +1,40 @@
+# skill: code-standards | schema: 1 | generated: python scripts/check_conventions.py init
+
+# Die einzige Stelle der Grenzwerte. Die Startwerte sind Konvention, nicht belegt.
+[limits]
+file_code_lines = 500
+test_file_code_lines = 1000
+class_methods = 30
+class_attributes = 10
+docstring_lines = 8
+comment_block_lines = 3
+svelte_script_lines = 200
+
+# Je Prüfung: "aus", "bereinigung" (Zählung je Datei darf nicht über baseline.json steigen)
+# oder "aktiv" (jeder Befund zählt).
+[states]
+CS-FILE-SIZE = "aktiv"
+CS-CLASS-SIZE = "aktiv"
+CS-DOCSTRING = "aktiv"
+CS-COMMENT-BLOCK = "aktiv"
+CS-COMMENT-HISTORY = "aktiv"
+CS-COMMENT-BANNER = "aktiv"
+CS-SUPPRESS = "aktiv"
+CS-SVELTE-SCRIPT = "aktiv"
+
+# Reguläre Ausdrücke für Kommentare über die Entstehung (CS-COMMENT-HISTORY).
+[history]
+patterns = [
+    'Task \d+',
+    'Fix-Runde',
+    'Prüfpunkt',
+    'Nachprüfung',
+    'Review nach',
+    'wie gewünscht',
+    'wie besprochen',
+    'neu hinzugefügt',
+]
+
+# Zusätzliche Ausschlüsse als Glob-Muster auf den Pfad ab der Repo-Wurzel.
+[paths]
+exclude = []

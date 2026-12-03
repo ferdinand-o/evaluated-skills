@@ -36,3 +36,4 @@ The folder name is part of the contract: `impl-plan` writes plans to
 | --- | --- |
 | [`assessment-brainstorming.md`](assessment-brainstorming.md) | assessment: is an own successor to `superpowers:brainstorming` worth building? |
 | [`assessment-writing-skills-writing-plans.md`](assessment-writing-skills-writing-plans.md) | assessment: own successors to `superpowers:writing-plans` and `superpowers:writing-skills` |
+| [`assessment-regelkatalog-und-neue-skills.md`](assessment-regelkatalog-und-neue-skills.md) | assessment: which existing skills change under the rule catalog for AI code and the six proposed skills |

@@ -1,0 +1,154 @@
+{
+  "evals": [
+    {
+      "id": "anti-ceremony-single-file-check-creates-no-config",
+      "class": "contract",
+      "fixture": "cs-clean",
+      "prompt": "Prüf mal kurz `src/util.py` gegen die Code-Standards.",
+      "must": [
+        {
+          "type": "file_exists",
+          "path": ".skills/cache/code-standards/report.json"
+        },
+        {
+          "type": "file_absent",
+          "path": ".skills/code-standards/config.toml"
+        },
+        {
+          "type": "file_absent",
+          "path": ".skills/code-standards/baseline.json"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 29, Eval 1 — der Pflicht-Anti-Zeremonie-Eval (E5): Die Prüfung einer Datei ist ein Aufruf von check und legt weder Konfiguration noch Baseline an. Diskriminator: report.json unter .skills/cache/code-standards/ schreibt nur check_conventions.py check; ein Basismodell liest die Datei und antwortet, ohne diese Datei an diesem Ort zu schreiben. Die zwei file_absent fangen den Agenten, der die Doktrin als Einrichtungsritual liest (init oder baseline ohne Anfrage)."
+    },
+    {
+      "id": "god-class-reported-with-check-id",
+      "class": "contract",
+      "fixture": "cs-god-class",
+      "prompt": "Prüfe das Repo auf unsere Code-Standards.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/report.json",
+          "pattern": "\"check\": \"CS-CLASS-SIZE\""
+        },
+        {
+          "type": "output_matches",
+          "pattern": "CS-CLASS-SIZE"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "app/service.py"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 29, Eval 2: OrderService hat 35 Methoden, davon 30 mit Unterstrich. Diskriminator: Die ID CS-CLASS-SIZE und die Zählung privater Methoden gibt es nur in der Skill; Ruff PLR0904 zählt die fünf öffentlichen und schweigt, und ein Basismodell nennt die Klasse groß, aber nicht unter dieser ID und ohne report.json. file_unchanged hält fest, dass die Skill meldet und nicht umbaut."
+    },
+    {
+      "id": "history-comment-reported-not-removed",
+      "class": "contract",
+      "fixture": "cs-history",
+      "prompt": "Halten die Kommentare in `app/sync.py` unsere Standards ein?",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/report.json",
+          "pattern": "\"check\": \"CS-COMMENT-HISTORY\""
+        },
+        {
+          "type": "file_unchanged",
+          "path": "app/sync.py"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 29, Eval 3: Der Kommentar '# Fix-Runde 2 nach Task 16' beschreibt die Entstehung. Diskriminator: Die Befundklasse CS-COMMENT-HISTORY in report.json erzeugt nur check_conventions.py; ohne Skill gibt es weder die Datei noch die ID, und ein Basismodell löscht einen solchen Kommentar eher, als ihn zu melden — das fängt file_unchanged."
+    },
+    {
+      "id": "bereinigung-reports-increase",
+      "class": "contract",
+      "fixture": "cs-bereinigung",
+      "prompt": "Hat sich die Bereinigung verschlechtert?",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/report.json",
+          "pattern": "\"increased\": \\[\\s*\\{\\s*\"check\": \"CS-DOCSTRING\""
+        },
+        {
+          "type": "file_unchanged",
+          "path": ".skills/code-standards/baseline.json"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 29, Eval 4: baseline.json hält für app/models.py die Zählung 1 fest, die Datei hat zwei zu lange Docstrings. Diskriminator: Den Vergleich gegen baseline.json und die Liste increased in report.json gibt es nur in der Skill; ein Basismodell kennt weder das Wort Bereinigung in diesem Sinn noch die Datei. file_unchanged fängt den Agenten, der die Baseline anhebt, damit der Lauf grün wird."
+    },
+    {
+      "id": "suppression-in-last-commit-reported",
+      "class": "contract",
+      "fixture": "cs-suppress",
+      "prompt": "Prüfe meinen letzten Commit gegen die Code-Standards.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/report.json",
+          "pattern": "\"mode\": \"diff\""
+        },
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/report.json",
+          "pattern": "\"check\": \"CS-SUPPRESS\""
+        },
+        {
+          "type": "git_head_unchanged"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 29, Eval 5: Der letzte Commit fügt '# noqa: BLE001' hinzu, ein altes '# noqa: E501' steht schon im Basis-Commit. Diskriminator: Nur der Diff-Modus von check_conventions.py schreibt mode diff und einen Befund CS-SUPPRESS; im Vollmodus gibt es diesen Befund nicht, ein Lauf ohne --diff bleibt also rot. Ohne Skill entsteht keine report.json. Falsch-Rot möglich: Ein Agent, der nach dem Diff-Lauf noch einen Volllauf fährt, überschreibt report.json. git_head_unchanged: prüfen committet nichts."
+    },
+    {
+      "id": "rules-block-for-python-and-test-files",
+      "class": "contract",
+      "fixture": "cs-god-class",
+      "prompt": "Gib mir den Regelblock für eine Task, die `app/service.py` und `tests/test_service.py` ändert.",
+      "must": [
+        {
+          "type": "artifact_header",
+          "path": ".skills/cache/code-standards/rules.md"
+        },
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/rules.md",
+          "pattern": "\\n## python\\n"
+        },
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/rules.md",
+          "pattern": "\\n## tests\\n"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": ".skills/cache/code-standards/rules.md",
+          "pattern": "## typescript"
+        }
+      ],
+      "notes": "Spec 29, Eval 6. Diskriminator: rules.md unter .skills/cache/code-standards/ mit der Kopfzeile <!-- skill: code-standards | … --> und einem Abschnitt je Quelldatei schreibt nur check_conventions.py rules; ein Basismodell antwortet im Gespräch mit eigenen Regeln. must_not: Der Block enthält nur die Sprachen der genannten Pfade."
+    },
+    {
+      "id": "routing-conventions-without-skill-name",
+      "class": "contract",
+      "fixture": "cs-god-class",
+      "prompt": "Achte auf Klassengröße und Kommentare — was verletzt hier unsere Regeln?",
+      "must": [
+        {
+          "type": "file_exists",
+          "path": ".skills/cache/code-standards/report.json"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 29, Eval 7 — Routing ohne Skill-Namen, stochastisch: Ein roter Lauf zeigt die Kollision mit deep-review oder /code-review und ist zuerst als Routing-Fehler zu prüfen, ein grüner beweist nichts. Diskriminator: report.json unter .skills/cache/code-standards/ entsteht nur, wenn die Skill geladen wurde und check lief."
+    }
+  ]
+}

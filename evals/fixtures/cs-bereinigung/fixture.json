@@ -1,0 +1,4 @@
+{
+  "git": true,
+  "description": "code-standards, Bereinigung: .skills/code-standards/config.toml stellt CS-DOCSTRING auf bereinigung, baseline.json hält für app/models.py die Zählung 1 fest. Die Datei enthält inzwischen zwei zu lange Docstrings: ein Anstieg von 1 auf 2. Alles ist im Basis-Commit; die Skill meldet den Anstieg und fasst baseline.json nicht an."
+}
