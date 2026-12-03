@@ -144,7 +144,6 @@ im Profil `checkpoint` behebt subagent-dev die Funde über `fix-task`, sonst nen
 - **subagent-dev** — legt Prüfpunkte fest und ruft deep-review mit `--profile checkpoint` auf.
 - **debug-ledger**, **test-first** — für Funde mit unklarer Ursache bzw. den Regressionstest;
   deep-review diagnostiziert nicht und schreibt keine Tests.
-- `/code-review` — kleiner Diff, Pfad oder PR: gleiche Treffer, deep-review kostete 2,0–8,2× so viel (Abnahme B); hier je Paket aufgerufen.
+- `/code-review` — kleiner Diff, Pfad oder PR: gleiche Treffer, deep-review kostete 2,0–8,2× so viel (Abnahme B); hier je Paket aufgerufen. **code-standards** zählt gegen Grenzwerte und liefert die Regeln; deep-review urteilt über Fehler.
 - `/security-review` — Sicherheitsaudit eines Systems; Fokus `security` wird nur durchgereicht,
   wenn dessen Umfang dem Plan entspricht. deep-review ist keine Sicherheits-Skill.
-- **code-standards** — zählt gegen Grenzwerte (Klassengröße, Docstrings, Kommentare) und liefert die Regeln; deep-review urteilt über Fehler.
