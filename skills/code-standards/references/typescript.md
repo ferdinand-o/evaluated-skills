@@ -2,7 +2,8 @@
 
 Sprachfassung der Regeln für `.ts`, `.tsx`, `.js` und `.mjs`. Dazu gilt `core.md`. Was der
 Baustein `assets/linters/eslint.config.mjs` prüft, steht hier nicht noch einmal: magische Werte
-(NAM-03), Parameterzahl, Komplexität und `any`. Importzyklen (MOD-02) prüft architecture-map
+(NAM-03), Parameterzahl und Komplexität. Wo eine Regel unten dasselbe nennt wie der Baustein
+(`any`, leerer `catch`), steht sie als Urteil für den Moment des Schreibens. Importzyklen (MOD-02) prüft architecture-map
 oder dependency-cruiser. Die Zählungen zu Größe und Kommentaren stehen in `checks.md`.
 
 - **NAM-01** Benenne Bezeichner mit ausgeschriebenen Begriffen der Fachdomäne; etablierte Kurzformen (`id`, `url`, `max`, `http`) bleiben. Keine Typnamen im Bezeichner (`userArray`, `nameString`), kein `I` vor Interfaces. Einbuchstaben-Namen nur für Zähler in einer Schleife oder einem kurzen Callback.

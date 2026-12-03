@@ -65,7 +65,7 @@ def test_references_checks_names_every_check_and_limit_key():
 
 def test_linter_asset_ruff_loads_with_preview():
     data = tomllib.loads((SKILL_DIR / "assets" / "linters" / "ruff.toml").read_text(encoding="utf-8"))
-    assert data["preview"] is True
+    assert data["lint"]["preview"] is True
     assert "PLR0904" in data["lint"]["select"]
 
 
@@ -561,3 +561,110 @@ def test_bereinigung_in_diff_mode_counts_whole_changed_file(git_repo):
     _commit(git_repo, {"a.py": source + "x = 1\n"})
     report, code, _ = cc.run_check(git_repo, None, "HEAD~1")
     assert code == 0 and report["increased"] == [] and len(report["findings"]) == 1
+
+
+# Befunde aus dem Review mit frischem Kontext (2026-12-04)
+
+def test_verdict_is_not_konform_when_a_check_is_off(tmp_path):
+    repo = _repo(tmp_path, {"a.py": _docstring_source(LONG)}, states={"CS-DOCSTRING": "aus"})
+    report, code, lines = cc.run_check(repo, None, None)
+    assert code == 0 and report["states"]["CS-DOCSTRING"] == "aus"
+    assert "konform" not in lines[-1] and "CS-DOCSTRING" in lines[-1]
+
+
+def test_verdict_is_not_konform_when_a_check_is_in_cleanup(tmp_path):
+    repo, _ = _cleanup_repo(tmp_path)
+    cc.write_baseline(repo, False)
+    _write(repo, "src/clean.py", "x = 1\n")
+    _, code, lines = cc.run_check(repo, ["src/clean.py"], None)
+    assert code == 0 and lines[-1] == "Ergebnis: keine Verschlechterung, 0 Altbefunde in Bereinigung (Exit 0)"
+
+
+def test_explicit_path_with_unsupported_extension_is_incomplete(tmp_path):
+    repo = _repo(tmp_path, {"src/a.py": "x = 1\n", "src/main.go": "package main\n"})
+    report, code, _ = cc.run_check(repo, ["src/a.py", "src/main.go"], None)
+    assert code == 3 and report["unchecked"][0]["file"] == "src/main.go"
+    assert cc.run_check(repo, ["src"], None)[1] == 0
+
+
+def test_explicit_path_that_is_excluded_or_ignored_is_incomplete(git_repo):
+    _write(git_repo, ".gitignore", "src/ignored.py\n")
+    _commit(git_repo, {"src/ok.py": "x = 1\n"})
+    _write(git_repo, "src/ignored.py", "import os  # noqa\n")
+    report, code, _ = cc.run_check(git_repo, ["src/ok.py", "src/ignored.py"], None)
+    assert code == 3
+    assert {"file": "src/ignored.py", "reason": "ausgeschlossen oder von Git ignoriert"} in report["unchecked"]
+
+
+def test_tracked_build_folders_are_checked_in_git(git_repo):
+    _commit(git_repo, {"app/build/m.py": _docstring_source(LONG), "src/a.py": "x = 1\n"})
+    report, code, _ = cc.run_check(git_repo, None, None)
+    assert code == 1 and report["findings"][0]["file"] == "app/build/m.py"
+
+
+def test_more_javascript_extensions_are_checked(tmp_path):
+    repo = _repo(tmp_path, {"a.jsx": "const a = 1;\n", "b.cjs": "const b = 1;\n", "c.mts": "const c = 1;\n"})
+    assert cc.run_check(repo, None, None)[0]["files_checked"] == 3
+
+
+def test_diff_finds_files_with_spaces_in_the_path(git_repo):
+    _commit(git_repo, {"my dir/a b.py": "x = 1\n"})
+    _commit(git_repo, {"my dir/a b.py": "x = 1\nimport os  # noqa\n"})
+    report, code, _ = cc.run_check(git_repo, None, "HEAD~1")
+    assert code == 1 and report["findings"][0]["file"] == "my dir/a b.py"
+
+
+def test_diff_rename_without_change_reports_nothing(git_repo):
+    _commit(git_repo, {"old.py": "import os  # noqa\nx = 1\ny = 2\nz = 3\n", "keep.py": "x = 1\n"})
+    git(git_repo, "mv", "old.py", "renamed.py")
+    _commit(git_repo, {"keep.py": "x = 2\n"})
+    report, code, _ = cc.run_check(git_repo, None, "HEAD~1")
+    assert code == 0 and report["findings"] == []
+
+
+def test_bom_file_is_checked_and_license_head_stays_exempt(tmp_path):
+    head = "".join(f"// Lizenz {chr(97 + i)}\n" for i in range(5))
+    repo = _repo(tmp_path, {"bom.py": "\ufeffx = 1\n", "u.pas": "\ufeff" + head + "unit u;\n"})
+    report, code, _ = cc.run_check(repo, None, None)
+    assert code == 0 and report["files_checked"] == 2 and report["findings"] == []
+
+
+def test_delphi_file_in_cp1252_is_read(tmp_path):
+    (tmp_path / "u.pas").write_bytes("unit u;\n// Größe prüfen\nend.\n".encode("cp1252"))
+    report, code, _ = cc.run_check(tmp_path, None, None)
+    assert code == 0 and report["files_checked"] == 1
+
+
+def test_license_head_after_shebang_is_exempt(tmp_path):
+    source = "#!/usr/bin/env python3\n\n" + "".join(f"# Copyright {chr(97 + i)}\n" for i in range(5)) + "import os\n"
+    assert "CS-COMMENT-BLOCK" not in _checks(cc.check_python("a.py", source, _config(tmp_path)))
+
+
+def test_baseline_lower_keeps_counts_of_a_check_that_is_off(tmp_path):
+    repo, _ = _cleanup_repo(tmp_path, docstrings=2)
+    cc.write_baseline(repo, False)
+    _write(repo, ".skills/code-standards/config.toml", _config_text(states={"CS-DOCSTRING": "aus"}))
+    cc.write_baseline(repo, True)
+    counts = json.loads((repo / ".skills/code-standards/baseline.json").read_text(encoding="utf-8"))["counts"]
+    assert counts["CS-DOCSTRING"] == {"app/models.py": 2}
+
+
+def test_broken_baseline_is_a_usage_error(tmp_path):
+    repo, _ = _cleanup_repo(tmp_path)
+    _write(repo, ".skills/code-standards/baseline.json",
+           '{"_meta": {"skill": "code-standards", "schema": 1}, "counts": {"CS-DOCSTRING": 3}}')
+    assert cc.main(["--repo", str(repo), "check"]) == 2
+
+
+def test_fingerprint_is_the_same_in_full_and_diff_mode(git_repo):
+    _commit(git_repo, {"c.py": "x = 1\ny = 2  # wie besprochen\nz = 3\n"})
+    _commit(git_repo, {"c.py": "x = 1\ny = 2  # wie besprochen\nz = 3\nw = 4  # wie gewünscht\n"})
+    full = {f["line"]: f["fingerprint"] for f in cc.run_check(git_repo, None, None)[0]["findings"]}
+    diff = {f["line"]: f["fingerprint"] for f in cc.run_check(git_repo, None, "HEAD~1")[0]["findings"]}
+    assert diff == {4: full[4]} and full[4].endswith("|2")
+
+
+def test_repo_option_with_equals_stays_out_of_the_header(tmp_path):
+    assert cc.main([f"--repo={tmp_path}", "rules", "--files", "a.py"]) == 0
+    head = (tmp_path / ".skills/cache/code-standards/rules.md").read_text(encoding="utf-8").splitlines()[0]
+    assert head.endswith("check_conventions.py rules --files a.py -->")

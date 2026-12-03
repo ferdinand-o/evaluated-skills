@@ -3,12 +3,14 @@ Evals — kein Agentenlauf. Die Tests fangen, was die Evals lautlos entwertete: 
 oder eine Fixture, die von der Spec abweicht, und ein Muster, das die Ausgabe des echten Skripts
 nicht trifft (dann bliebe der Eval rot, ohne dass die Skill schlechter wäre)."""
 
+import json
 import re
 import subprocess
 import sys
 
 import pytest
 from conftest import REPO_ROOT
+from evalkit.assertions import ARTIFACT_HEADER_RE
 from evalkit.schema import load_evals
 from evalkit.workspace import prepare
 
@@ -86,6 +88,13 @@ def test_eval_patterns_hit_the_output_of_the_real_script(eval_id, tmp_path):
             assert re.search(assertion.pattern, done.stdout, re.MULTILINE), assertion.pattern
         elif assertion.type == "file_unchanged":
             assert assertion.path in workspace.baseline, assertion.path
+        elif assertion.type == "artifact_header":
+            first = next(line for line in target.read_text(encoding="utf-8").splitlines() if line.strip())
+            assert ARTIFACT_HEADER_RE.match(first.strip()), first
+        elif assertion.type == "git_head_unchanged":
+            assert (FIXTURES / entry.fixture / "fixture.json").read_text(encoding="utf-8").count('"git": true') == 1
+        else:
+            pytest.fail(f"Assertion-Typ ohne Prüfung in diesem Test: {assertion.type}")
     for assertion in entry.must_not:
         assert assertion.type == "file_matches"
         target = workspace.root / assertion.path
@@ -96,8 +105,8 @@ def test_suppress_fixture_full_mode_has_no_suppress_finding(tmp_path):
     workspace = prepare(tmp_path / "ws", SKILL_DIR, FIXTURES / "cs-suppress")
     done = _run(workspace.root, ["check"])
     assert done.returncode == 0, done.stdout + done.stderr
-    report = (workspace.root / ".skills/cache/code-standards/report.json").read_text(encoding="utf-8")
-    assert "CS-SUPPRESS" not in report
+    report = json.loads((workspace.root / ".skills/cache/code-standards/report.json").read_text(encoding="utf-8"))
+    assert report["findings"] == []
 
 
 def test_god_class_fixture_has_exactly_the_class_finding(tmp_path):

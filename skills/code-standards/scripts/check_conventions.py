@@ -40,6 +40,7 @@ EXIT_OK, EXIT_FINDINGS, EXIT_USAGE, EXIT_INCOMPLETE = range(4)
 LANGUAGES = {
     ".py": "python",
     ".ts": "typescript", ".tsx": "typescript", ".js": "typescript", ".mjs": "typescript",
+    ".jsx": "typescript", ".cjs": "typescript", ".mts": "typescript", ".cts": "typescript",
     ".svelte": "svelte",
     ".rs": "rust",
     ".pas": "delphi", ".dpr": "delphi",
@@ -201,7 +202,7 @@ def _listed_files(repo: Path) -> list[str]:
 
 def _is_excluded(path: str, exclude: tuple) -> bool:
     posix = PurePosixPath(path)
-    if ALWAYS_EXCLUDED_PARTS.intersection(posix.parts) or SKIP_DIRS.intersection(posix.parts):
+    if ALWAYS_EXCLUDED_PARTS.intersection(posix.parts):
         return True
     if posix.name.endswith(".d.ts"):
         return True
@@ -232,6 +233,14 @@ def select_files(repo: Path, paths: list[str] | None, exclude: tuple = ()) -> li
             if (repo / path).is_file()
             and not _is_excluded(path, exclude)
             and (scopes is None or _under(path, scopes))]
+
+
+def requested_but_skipped(repo: Path, paths: list[str] | None, selected: list[str]) -> list[str]:
+    """Ausdrücklich genannte Dateien, die die Auswahl nicht enthält (ausgeschlossen, ignoriert)."""
+    repo = Path(repo)
+    named = [(repo / raw).resolve() for raw in paths or []]
+    files = [path.relative_to(repo.resolve()).as_posix() for path in named if path.is_file()]
+    return sorted(set(files) - set(selected))
 
 
 def new_ulid() -> str:
@@ -307,7 +316,8 @@ def _class_attributes(node: ast.ClassDef) -> set[str]:
 
 
 def _comment_blocks(comment_lines: dict[int, str], first_code_line: int | None) -> list[list[int]]:
-    """Zusammenhängende reine Kommentarzeilen; der Block vor dem ersten Code entfällt."""
+    """Zusammenhängende reine Kommentarzeilen; Blöcke vor dem ersten Code entfallen (Shebang,
+    Lizenzkopf)."""
     blocks, current = [], []
     for line in sorted(comment_lines):
         if current and line != current[-1] + 1:
@@ -316,9 +326,7 @@ def _comment_blocks(comment_lines: dict[int, str], first_code_line: int | None) 
         current.append(line)
     if current:
         blocks.append(current)
-    if blocks and (first_code_line is None or blocks[0][0] < first_code_line):
-        blocks = blocks[1:]
-    return blocks
+    return [block for block in blocks if first_code_line is not None and block[0] > first_code_line]
 
 
 def _comment_items(standalone: dict[int, str], comments: dict[int, str], first_code_line: int | None,
@@ -518,13 +526,24 @@ def check_lines(path: str, text: str, config: Config) -> FileResult:
     return result
 
 
+def _read_text(target: Path, language: str) -> str:
+    """UTF-8 mit oder ohne BOM; Delphi-Bestände liegen oft in cp1252."""
+    data = target.read_bytes()
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        if language != "delphi":
+            raise
+        return data.decode("cp1252")
+
+
 def _read_checked(repo: Path, path: str, config: Config) -> tuple[FileResult | None, str | None, bool]:
     """(Ergebnis, Grund für `unchecked`, ob der Grund den Lauf unvollständig macht)."""
     language = LANGUAGES.get(PurePosixPath(path).suffix.lower())
     if language is None:
         return None, "Endung nicht unterstützt", False
     try:
-        text = (repo / path).read_text(encoding="utf-8")
+        text = _read_text(repo / path, language)
     except (OSError, UnicodeDecodeError) as exc:
         return None, f"nicht lesbar: {exc}", True
     if any(GENERATED_MARK in line for line in text.splitlines()[GENERATED_HEAD]):
@@ -545,7 +564,7 @@ def added_lines(repo: Path, rev: str) -> dict[str, set[int] | None]:
         raise UsageError("--diff braucht ein Git-Repo")
     if _git(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").returncode != 0:
         raise UsageError(f"unbekannte Revision: {rev}")
-    done = _git(repo, "-c", "core.quotepath=off", "diff", "--unified=0", "--no-color", "--no-renames",
+    done = _git(repo, "-c", "core.quotepath=off", "diff", "--unified=0", "--no-color", "-M",
                 "--no-ext-diff", "--relative", "--diff-filter=ACMR", rev, "--")
     if done.returncode != 0:
         raise UsageError(f"git diff fehlgeschlagen: {done.stderr.strip()}")
@@ -553,7 +572,7 @@ def added_lines(repo: Path, rev: str) -> dict[str, set[int] | None]:
     current = None
     for line in done.stdout.splitlines():
         if line.startswith("+++ "):
-            current = line[6:] if line.startswith("+++ b/") else None
+            current = line[6:].rstrip("\t") if line.startswith("+++ b/") else None
             if current is not None:
                 changed[current] = set()
             continue
@@ -602,8 +621,13 @@ def load_baseline(repo: Path) -> dict | None:
         meta, counts = data["_meta"], data["counts"]
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise UsageError(f"{BASELINE_PATH}: nicht lesbar oder ohne `_meta` und `counts`: {exc}") from exc
-    if meta.get("skill") != SKILL or meta.get("schema") != SCHEMA:
+    if not isinstance(meta, dict) or meta.get("skill") != SKILL or meta.get("schema") != SCHEMA:
         raise UsageError(f"{BASELINE_PATH}: skill {SKILL}, schema {SCHEMA} erwartet")
+    well_formed = isinstance(counts, dict) and all(
+        isinstance(files, dict) and all(isinstance(count, int) for count in files.values())
+        for files in counts.values())
+    if not well_formed:
+        raise UsageError(f"{BASELINE_PATH}: `counts` muss je Prüfung Pfade auf ganze Zahlen abbilden")
     return counts
 
 
@@ -646,6 +670,10 @@ def build_report(repo: Path, paths: list[str] | None, diff_rev: str | None, comm
         added = added_lines(repo, diff_rev)
         files = [path for path in files if path in added]
     per_file, unchecked, checked = measure(repo, files, config)
+    named = {(repo / raw).resolve() for raw in paths or []}
+    unchecked = [(path, reason, blocking or (repo / path).resolve() in named) for path, reason, blocking in unchecked]
+    unchecked.extend((path, "ausgeschlossen oder von Git ignoriert", True)
+                     for path in requested_but_skipped(repo, paths, select_files(repo, paths, config.exclude)))
 
     findings, increased, decreased = [], [], []
     totals = {check: 0 for check in CHECK_RULES}
@@ -661,10 +689,10 @@ def build_report(repo: Path, paths: list[str] | None, diff_rev: str | None, comm
         for item in sorted(items, key=lambda entry: (entry.check, entry.line)):
             totals[item.check] += 1
             state = config.states[item.check]
-            if state == "aus" or not _counts_as_finding(item, state, added, path):
-                continue
             key = (item.check, item.symbol)
             ordinal[key] = ordinal.get(key, 0) + 1
+            if state == "aus" or not _counts_as_finding(item, state, added, path):
+                continue
             findings.append({
                 "id": new_ulid(), "check": item.check, "rule": CHECK_RULES[item.check], "file": path,
                 "line": item.line, "symbol": item.symbol, "value": item.value, "limit": item.limit,
@@ -683,6 +711,7 @@ def build_report(repo: Path, paths: list[str] | None, diff_rev: str | None, comm
         "_meta": _meta(command),
         "mode": "diff" if diff_rev is not None else "full",
         "config": config.label,
+        "states": dict(config.states),
         "files_checked": checked,
         "findings": findings,
         "increased": increased,
@@ -751,19 +780,22 @@ def summary_lines(report: dict, code: int) -> list[str]:
         lines.append(f"{check}: Zählung null in allen Dateien — kann aktiv geschaltet werden")
     lines.append(f"Bericht: {(CACHE_DIR / 'report.json').as_posix()}")
     old = sum(finding["state"] == "bereinigung" for finding in report["findings"])
+    states = report["states"]
+    off = sorted(check for check, state in states.items() if state == "aus")
+    if "bereinigung" in states.values():
+        clean = f"keine Verschlechterung, {old} Altbefunde in Bereinigung"
+    else:
+        clean = "konform"
+    if off:
+        clean = ("kein Befund in den laufenden Prüfungen" if clean == "konform" else clean) + f"; aus: {', '.join(off)}"
     verdict = {
-        EXIT_OK: (f"keine Verschlechterung, {old} Altbefunde in Bereinigung" if old or _cleanup_active(report)
-                  else "konform"),
+        EXIT_OK: clean,
         EXIT_FINDINGS: "Befunde oder Anstiege",
         EXIT_INCOMPLETE: "unvollständig geprüft — " + ("keine Datei geprüft" if report["files_checked"] == 0
                                                         else "Dateien in `unchecked`"),
     }[code]
     lines.append(f"Ergebnis: {verdict} (Exit {code})")
     return lines
-
-
-def _cleanup_active(report: dict) -> bool:
-    return bool(report["increased"] or report["decreased"] or report["can_activate"])
 
 
 def write_baseline(repo: Path, lower: bool, command: str | None = None) -> list[str]:
@@ -787,9 +819,9 @@ def write_baseline(repo: Path, lower: bool, command: str | None = None) -> list[
             if check in measured:
                 measured[check][path] = count
     if lower:
-        counts = {check: {path: min(old, measured.get(check, {}).get(path, 0))
-                          for path, old in files.items()
-                          if min(old, measured.get(check, {}).get(path, 0)) > 0}
+        counts = {check: (files if check not in measured else
+                          {path: min(old, measured[check].get(path, 0)) for path, old in files.items()
+                           if min(old, measured[check].get(path, 0)) > 0})
                   for check, files in existing.items()}
     else:
         counts = measured
@@ -852,7 +884,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     repo = Path(args.repo).resolve()
     visible = [part for index, part in enumerate(argv)
-               if part != "--repo" and (index == 0 or argv[index - 1] != "--repo")]
+               if part != "--repo" and not part.startswith("--repo=")
+               and (index == 0 or argv[index - 1] != "--repo")]
     command = " ".join([SCRIPT_CMD, *visible])
     code = EXIT_OK
     try:

@@ -1,7 +1,7 @@
 # Rust
 
-Sprachfassung der Regeln für `.rs`. Dazu gilt `core.md`. Was clippy prüft, steht in
-`assets/linters/clippy.md` und hier nicht noch einmal. Die Zählungen zu Größe und Kommentaren
+Sprachfassung der Regeln für `.rs`. Dazu gilt `core.md`. Den Aufruf und die Lints von clippy
+nennt `assets/linters/clippy.md`; Parameterzahl und Komplexität stehen nur dort. Die Zählungen zu Größe und Kommentaren
 stehen in `checks.md`.
 
 - **NAM-02** Ausführende Funktionen heißen Verb plus Objekt, boolesche Abfragen `is_`, `has_` oder `can_`. Ein Begriff je Domänenkonzept im ganzen Projekt; nutzt das Repo schon ein Verb, übernimm es.

@@ -26,8 +26,10 @@ Repo-Konfiguration `.skills/code-standards/config.toml`. Den Aufruf nennt die SK
   eine Methode über `self.<name>` etwas zuweist, plus die annotierten Felder der Klasse wie in
   einer Dataclass. Konstanten der Klasse ohne Annotation zählen nicht. Das Symbol im Bericht ist
   `<Klasse>:methods` oder `<Klasse>:attributes`.
-- **CS-COMMENT-BLOCK.** Zeilen mit Code und einem Kommentar dahinter bilden keinen Block. Der
-  erste Kommentarblock vor dem ersten Code ist ausgenommen (Lizenzkopf).
+- **CS-COMMENT-BLOCK.** Zeilen mit Code und einem Kommentar dahinter bilden keinen Block.
+  Kommentarblöcke vor dem ersten Code sind ausgenommen (Shebang, Lizenzkopf). Doc-Kommentare
+  (`/** … */`, `///`) zählen wie jeder Kommentarblock; in TypeScript und Rust stellen sie
+  deshalb die meisten Befunde dieser Prüfung.
 - **CS-COMMENT-BANNER.** Trifft `# ---`, `// ===`, `#####` und Titel zwischen solchen Linien: ein
   Zeichen aus `-=#*~_`, mindestens dreimal am Anfang oder Ende des Kommentars.
 - **CS-SUPPRESS.** Python: `noqa`, `type: ignore`, `pyright: ignore` in einem Kommentar.
@@ -47,14 +49,19 @@ Repo-Konfiguration `.skills/code-standards/config.toml`. Den Aufruf nennt die SK
   Datei ohne Eintrag hat die Baseline null. Die Fundstellen stehen mit `"state": "bereinigung"`
   im Bericht und ändern den Exit-Code nicht.
 - **Unvollständig geht vor:** Steht eine Code-Datei in `unchecked`, ist der Exit-Code der für
-  „unvollständig“, auch wenn der Bericht Befunde enthält.
+  „unvollständig“, auch wenn der Bericht Befunde enthält. Dasselbe gilt für eine Datei, die
+  `--paths` ausdrücklich nennt und die nicht geprüft wurde: fremde Endung, ausgeschlossen oder
+  von Git ignoriert.
+- **Das Urteil folgt den Zuständen:** „konform“ steht nur da, wenn alle Prüfungen `aktiv` sind.
+  Ist eine `aus`, nennt die Schlusszeile sie.
 
 ## Der Bericht
 
 `report.json` trägt je Befund `id` (ULID), `check`, `rule`, `file`, `line`, `symbol`, `value`,
-`limit`, `fingerprint` und `state`. Über die Spec hinaus gibt es zwei Felder: `text` mit der
-Kommentarzeile bei den Kommentarprüfungen, und `can_activate` mit den Prüfungen in Bereinigung,
-deren Zählung im ganzen Repo null ist. Bei Prüfungen ohne Grenze ist `limit` null und `value`
+`limit`, `fingerprint` und `state`. Über die Spec hinaus gibt es drei Felder: `text` mit der
+Kommentarzeile bei den Kommentarprüfungen, `states` mit dem Zustand jeder Prüfung, und
+`can_activate` mit den Prüfungen in Bereinigung, deren Zählung im ganzen Repo null ist. Der
+Fingerabdruck zählt alle Fundstellen der Datei durch und ist in beiden Modi gleich. Bei Prüfungen ohne Grenze ist `limit` null und `value`
 eins.
 
 ## Grenzen der Heuristik
@@ -69,5 +76,12 @@ eins.
   beschreibt, bleibt unentdeckt; ein fachlicher Kommentar mit einem der Wörter wird gemeldet.
   Die Muster stehen in der Konfiguration.
 - **Attribute, die nur außerhalb der Klasse gesetzt werden,** zählt CS-CLASS-SIZE nicht.
-- **Generierte Dateien** mit `@generated` in den ersten Zeilen und alles unter `.claude/` und
-  `.skills/` prüft das Skript nicht.
+- **Generierte Dateien** mit `@generated` in den ersten Zeilen, `*.d.ts` und alles unter
+  `.claude/` und `.skills/` prüft das Skript nicht. Außerhalb von Git überspringt es dazu `.venv`,
+  `node_modules`, `dist`, `build` und `target`; in einem Git-Repo entscheidet `.gitignore`.
+- **Andere Endungen** (etwa `.go`, `.java`) stehen in `unchecked` und ändern den Exit-Code nur,
+  wenn `--paths` die Datei ausdrücklich nennt. Die Zusammenfassung nennt ihre Zahl.
+- **Unterdrückungen sucht das Skript außerhalb von Python in der ganzen Zeile.** Ein String mit
+  dem Text `eslint-disable` zählt mit.
+- **Kodierung:** `UTF-8` mit oder ohne BOM; Delphi-Dateien in anderer Kodierung liest das Skript
+  als `cp1252`.

@@ -37,8 +37,9 @@ Aufrufe mit `python "$C" …` aus der Wurzel des geprüften Repos, oder mit dess
    Schreibt `.skills/cache/code-standards/report.json` und eine Zusammenfassung. `--diff HEAD~1`
    prüft den letzten Commit; nur der Diff-Modus meldet neue Unterdrückungen (CS-SUPPRESS).
 4. **Antwort nach Exit-Code** — mit der Check-ID je Befund (`CS-…`) und dem Pfad des Berichts:
-   - 0, alle Prüfungen `aktiv`: „konform“.
-   - 0 mit Prüfungen in `bereinigung`: „keine Verschlechterung, <n> Altbefunde in Bereinigung“.
+   - 0, alle Prüfungen `aktiv`: „konform“ — mit der Zahl der Dateien anderer Endung, die
+     ungeprüft blieben, wenn es welche gibt.
+   - 0 mit Prüfungen in `bereinigung` oder `aus`: die Schlusszeile des Skripts, nie „konform“.
    - 1: die Befunde und Anstiege. Nichts davon wird nebenbei behoben.
    - 2: der Grund von stderr, wörtlich.
    - 3: „unvollständig geprüft — <Grund>“, nie „konform“.
@@ -86,7 +87,7 @@ in den Prüfbefehl eines Repos trägt sie setup-repo ein.
 | Gedanke | Realität |
 | --- | --- |
 | „Ruff ist grün, also passt der Code“ | Ruff prüft, was konfiguriert ist. Gemessen: eine Klasse mit 94 Methoden blieb unter PLR0904 still, weil die Regel nur die öffentlichen zählt. |
-| „Exit 0 — fertig“ | Nur wenn keine Prüfung in Bereinigung steht. Sonst heißt es „keine Verschlechterung“. |
+| „Exit 0 — fertig“ | Nur wenn keine Prüfung in Bereinigung oder aus ist und keine Code-Datei mit fremder Endung ungeprüft blieb. Die Schlusszeile und `unchecked` sagen es. |
 | „Ich schreibe die Grenze in den Regeltext, dann ist sie klarer“ | Dann gibt es zwei Zahlen, die auseinanderlaufen. Die Zahl steht in der Konfiguration; der Text nennt die ID. |
 | „Ein `noqa` hier ist harmlos“ | Eine neue Unterdrückung ist ein Befund (CS-SUPPRESS). Wer eine braucht, begründet sie dem Nutzer. |
 | „Die Zählung ist gestiegen, aber nur um eins“ | In der Bereinigung darf keine Zählung steigen. Eins ist ein Anstieg. |

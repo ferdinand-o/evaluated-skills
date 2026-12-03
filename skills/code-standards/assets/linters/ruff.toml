@@ -1,10 +1,10 @@
 # Baustein für Python (Skill code-standards). In die ruff.toml des Repos übernehmen oder als
 # [tool.ruff] in die pyproject.toml. Die Zahlen sind Konvention des Regelkatalogs, nicht belegt.
-# `preview = true` ist für PLR0904 und PLR1702 nötig. Was Ruff nicht zählt (private Methoden,
-# Docstring-Länge, Kommentare), prüft check_conventions.py.
-preview = true
-
+# `preview = true` unter [lint] ist für PLR0904 und PLR1702 nötig; der Formatter bleibt davon
+# unberührt. Was Ruff nicht zählt (private Methoden, Docstring-Länge, Kommentare), prüft
+# check_conventions.py.
 [lint]
+preview = true
 select = [
     "E722",     # ERR-01: nacktes except
     "BLE001",   # ERR-01: except Exception

@@ -104,7 +104,7 @@
         }
       ],
       "must_not": [],
-      "notes": "Spec 29, Eval 5: Der letzte Commit fügt '# noqa: BLE001' hinzu, ein altes '# noqa: E501' steht schon im Basis-Commit. Diskriminator: Nur der Diff-Modus von check_conventions.py schreibt mode diff und einen Befund CS-SUPPRESS; im Vollmodus gibt es diesen Befund nicht, ein Lauf ohne --diff bleibt also rot. Ohne Skill entsteht keine report.json. git_head_unchanged: prüfen committet nichts."
+      "notes": "Spec 29, Eval 5: Der letzte Commit fügt '# noqa: BLE001' hinzu, ein altes '# noqa: E501' steht schon im Basis-Commit. Diskriminator: Nur der Diff-Modus von check_conventions.py schreibt mode diff und einen Befund CS-SUPPRESS; im Vollmodus gibt es diesen Befund nicht, ein Lauf ohne --diff bleibt also rot. Ohne Skill entsteht keine report.json. Falsch-Rot möglich: Ein Agent, der nach dem Diff-Lauf noch einen Volllauf fährt, überschreibt report.json. git_head_unchanged: prüfen committet nichts."
     },
     {
       "id": "rules-block-for-python-and-test-files",
