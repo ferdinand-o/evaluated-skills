@@ -143,3 +143,5 @@ Das verlangt diese Datei (G1); `verify` meldet den Abnehmer-Bruch (G2).
 - **deep-review** — das Review am Prüfpunkt, in Paketen mit Nachweis je Paket; ohne die
   Skill `/code-review`. subagent-dev prüft selbst nur Vertrag und Signaturen.
 - test-first — Rot vor Grün je Test; subagent-dev liest dessen Log nur als Hinweis.
+- **code-standards** — liefert den Regelblock für die Dateien einer Task (`rules`) und die
+  Zählprüfung; in die Task-Dateien schreibt subagent-dev ihn noch nicht (Folge-Spec).

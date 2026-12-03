@@ -147,3 +147,4 @@ im Profil `checkpoint` behebt subagent-dev die Funde über `fix-task`, sonst nen
 - `/code-review` — kleiner Diff, Pfad oder PR: gleiche Treffer, deep-review kostete 2,0–8,2× so viel (Abnahme B); hier je Paket aufgerufen.
 - `/security-review` — Sicherheitsaudit eines Systems; Fokus `security` wird nur durchgereicht,
   wenn dessen Umfang dem Plan entspricht. deep-review ist keine Sicherheits-Skill.
+- **code-standards** — zählt gegen Grenzwerte (Klassengröße, Docstrings, Kommentare) und liefert die Regeln; deep-review urteilt über Fehler.

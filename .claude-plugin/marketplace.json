@@ -20,6 +20,7 @@
       "strict": false,
       "skills": [
         "./skills/architecture-map",
+        "./skills/code-standards",
         "./skills/debug-ledger",
         "./skills/decide",
         "./skills/deep-review",

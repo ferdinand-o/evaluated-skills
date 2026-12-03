@@ -139,3 +139,5 @@ Format, Mischregeln und Hash: `references/plan-format.md`.
   committete Repo.
 - `/init` — erzeugt eine CLAUDE.md ohne Budget, Belege und Plan; setup-repo liest eine
   vorhandene wie jede andere Datei.
+- code-standards — liefert Code-Regeln, Linter-Bausteine und die Zählprüfung `check`;
+  setup-repo trägt nur ein, was als Befehl vorhanden ist.
