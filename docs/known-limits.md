@@ -2827,6 +2827,74 @@ Je Grenze: was passiert, warum nicht behoben, was man stattdessen tut.
 - **`rr.py select` räumt nichts auf.** Ein zweiter Lauf mit weniger Batches lässt alte
   `batch_NNN.json` liegen; das Skript warnt auf stderr, löscht aber nicht.
 
+## code-standards
+
+Gebaut nach Spec 29 (2026-12-04). Tier 1: `check_conventions.py` zählt und meldet über
+Exit-Codes (G2); dass „konform“ nur nach einem vollständigen Lauf gesagt wird, verlangt die
+SKILL.md (G1). Einen Hook gibt es nicht. Eval-Läufe mit `claude -p` 2.1.332 unter Windows: mit
+Skill 7 von 7 grün in zwei Läufen, ohne Skill 0 von 7. Was ungemessen bleibt und wo es beißt:
+
+**Zählung und Heuristik**
+
+- **Zeilenbasierte Sprachen haben keinen Parser.** TypeScript, Svelte, Rust und Delphi liest ein
+  Zeilenscanner. Ein `//` in einem mehrzeiligen Template-Literal gilt als Kommentar, und eine
+  Unterdrückung wird in der ganzen Zeile gesucht, also auch in einem String. Beißt in Dateien
+  mit eingebetteten URLs oder Code-Schnipseln: Codezeilen fehlen, Kommentarbefunde kommen dazu.
+- **Doc-Kommentare zählen als Kommentarblock.** Ein JSDoc- oder rustdoc-Block über dem Startwert
+  ist ein Befund von CS-COMMENT-BLOCK. In TypeScript- und Rust-Repos stellt das voraussichtlich
+  die meisten Befunde dieser Prüfung; gemessen ist es an keinem solchen Repo.
+- **CS-COMMENT-HISTORY ist eine Wortliste.** In consistent-claude (94a3b56) trafen 4 von 28
+  Befunden das Wort „Nachprüfung“ als Fachbegriff des Produkts, nicht als Entstehungsvermerk.
+  Umgang: das Muster in der Repo-Konfiguration streichen oder schärfen.
+- **Python liest der laufende Interpreter.** Mit dem System-Python 3.11 endete die Abnahme an
+  consistent-claude mit Exit 3 (Syntax von 3.13), mit `uv run --python 3.13` vollständig. Die
+  Skill rät zum Interpreter des Repos; ob ein Agent dem folgt, misst kein Eval.
+- **Die Startwerte sind Konvention, nicht belegt.** Der Katalog nennt für keine der Zahlen einen
+  empirischen Kipppunkt. Der Wert für Testdateien hat kein Vorbild; in consistent-claude liegen
+  8 Testdateien des Backends darüber.
+- **Attribute je Klasse zählen auch Datenklassen.** Vier der zehn Befunde von CS-CLASS-SIZE in
+  consistent-claude sind Dataclasses oder Pydantic-Modelle mit vielen Feldern (`Session`,
+  `StartRequest`, `RestartRequest`, `SessionRecord`). Ob das ein Mangel ist, entscheidet das
+  Skript nicht.
+- **Andere Sprachen bleiben ungeprüft.** Eine Datei mit fremder Endung steht in `unchecked` und
+  ändert den Exit-Code nur, wenn `--paths` sie nennt. Ein Repo mit Go-Code bekommt Exit 0 für
+  den Rest; die Zusammenfassung nennt die Zahl der ungeprüften Dateien.
+
+**Regeltexte**
+
+- **Drei gültige IDs stehen in keiner Regeldatei:** ABS-02, DEP-01 und STR-01. Die Grenze von
+  zwölf Regelzeilen je Sprachdatei ließ sie nicht zu; `core.md` ist auf sechs Regeln festgelegt.
+  Ein Regelblock aus `rules` enthält sie nie.
+- **Die Quellen des Regelkatalogs sind nicht nachgeprüft.** Die Texte folgen den überarbeiteten
+  Destillaten; die Auswahl je Sprache ist eine Entscheidung des Baus.
+- **Ob der Regelblock Fix-Runden senkt, ist ungemessen.** Messbar erst, wenn subagent-dev ihn in
+  die Task-Dateien schreibt: ein Bauabschnitt mit, einer ohne.
+
+**Bausteine und Umgebung**
+
+- **Nur der Ruff-Baustein ist ausgeführt** (Ruff 0.17.6 lädt ihn und meldet). `eslint.config.mjs`
+  und die clippy-Lints sind nach Dokumentationsstand geschrieben und nie gelaufen; unsicher ist
+  der Name `flat/recommended` in neueren Fassungen von eslint-plugin-svelte.
+- **Für Delphi gibt es keinen Baustein.** FixInsight und SonarDelphi sind ungeprüft.
+- **Plugin-Grenze zu setup-repo.** setup-repo (Plugin evaluated-setup) erreicht die Bausteine
+  nicht über `${CLAUDE_SKILL_DIR}/../code-standards/`. Offen für die Folge-Spec zu setup-repo.
+- **claude.ai ohne Shell:** Dort gilt nur der Regeltext; `check` ist „ungeprüft“.
+- **Das eigene Skript liegt über dem Startwert für Dateigröße** (753 Codezeilen). Es bleibt eine
+  Datei, wie die anderen Tier-1-Skripte der Sammlung.
+
+**Evals**
+
+- **Trigger und Routing sind eine Stichprobe.** Eval 7 war in zwei Läufen grün; das belegt keine
+  andere Formulierung. Die Kollision mit deep-review und `/code-review` ist nicht gezielt
+  gemessen (kein Trigger-Set mit Beinahe-Treffern).
+- **Eval 5 kann falsch rot werden:** Ein Agent, der nach dem Diff-Lauf einen Volllauf fährt,
+  überschreibt `report.json`. In zwei Läufen trat das nicht auf.
+- **Kein Eval prüft die Antwort auf eine Regelfrage** (Ablauf Schritt 1) und keiner den Satz
+  „konform“ selbst; die Schlusszeile des Skripts prüfen Repo-Tests.
+- **`run_evals.py` braucht unter Windows `PYTHONIOENCODING=utf-8`.** Ohne die Variable bricht der
+  Runner an einem Pfeilzeichen ab, bevor ein Agent startet (cp1252), und endet trotzdem mit
+  Exit 0 hinter einer Pipe.
+
 ## Verweise
 
 [README](../README.md) · [Spec 00](../specs/Spec%2000%20%E2%80%93%20skill-foundation.md) ·
