@@ -2892,8 +2892,7 @@ Skill 7 von 7 grün in zwei Läufen, ohne Skill 0 von 7. Was ungemessen bleibt u
 - **Kein Eval prüft die Antwort auf eine Regelfrage** (Ablauf Schritt 1) und keiner den Satz
   „konform“ selbst; die Schlusszeile des Skripts prüfen Repo-Tests.
 - **`run_evals.py` braucht unter Windows `PYTHONIOENCODING=utf-8`.** Ohne die Variable bricht der
-  Runner an einem Pfeilzeichen ab, bevor ein Agent startet (cp1252), und endet trotzdem mit
-  Exit 0 hinter einer Pipe.
+  Runner mit `UnicodeEncodeError` an einem Pfeilzeichen ab, bevor ein Agent startet (cp1252).
 
 ## Verweise
 
