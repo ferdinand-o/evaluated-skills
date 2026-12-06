@@ -515,6 +515,9 @@ und „keine Teilprüfung fällig“; beide prüfen die Repo-Tests.
 
 ## Open questions
 
+Ferdi hat alle zwölf Annahmen dieses Abschnitts am 2026-12-06 bestätigt. Sie gelten als
+Festlegung; die Zeilen bleiben stehen, damit die Gegenposition nachlesbar ist.
+
 - *Annahme:* Der Harness bekommt `neighbors` in `fixture.json`. — widersprich, falls
   evalkit in dieser Spec nicht angefasst werden soll; dann messen die Evals 1, 10 und 11
   nur den Zustand „ungeprüft“ bzw. den Rückfall, und der Hauptweg bleibt bei den
