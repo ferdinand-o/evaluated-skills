@@ -2917,7 +2917,8 @@ def _record(kit, root, plan, packet, findings, tool="test"):
 
 
 def _finding(path, line, summary):
-    return {"file": path, "line": line, "summary": summary, "failure_scenario": f"{summary}!"}
+    return {"file": path, "line": line, "summary": summary, "failure_scenario": f"{summary}!",
+            "kind": "fehler", "spec_gap": False}
 
 
 def _run_path(root, plan):
@@ -3535,6 +3536,14 @@ def _cli(kit, root, command, *args):
     return kit.main([command, "--repo", str(root), *[str(a) for a in args]])
 
 
+def _with_triage_fields(item):
+    """Ein Fund, wie `record` ihn seit Spec 30 verlangt: mit `kind` und `spec_gap`. Tests, die
+    nur Pfad, Zeile und Text prüfen, schreiben die zwei Felder nicht aus."""
+    if not isinstance(item, dict):
+        return item
+    return {**item, "kind": item.get("kind", "fehler"), "spec_gap": item.get("spec_gap", False)}
+
+
 def _as_result(kit, directory, packet, payload):
     """Die Ablage in das Format, das `record` annimmt (Spec 28): ein Objekt mit der Marke des
     Pakets (gibt es noch keine, vergibt sie `_ensure_markers` wie `counterparts`), der Stufe des
@@ -3552,6 +3561,7 @@ def _as_result(kit, directory, packet, payload):
         data = data["findings"]
     if not isinstance(data, list):
         return payload
+    data = [_with_triage_fields(item) for item in data]
     repo, run_id = kit._layout(Path(directory))
     plan = kit._ensure_markers(repo, run_id)
     marker = next((p["marker"] for p in plan["packets"] if p["id"] == packet), None)
@@ -3679,6 +3689,9 @@ def test_record_rejects_unknown_or_duplicate(tmp_path, capsys):
         {"file": "b/y.py", "line": "4-6", "summary": "Zeile als Text", "failure_scenario": None},
         {"file": "a/x.py", "line": None, "summary": "ohne Zeile", "failure_scenario": None},
     ]
+    # Spec 30: `kind` und `spec_gap` stehen hinter den vier festen Feldern.
+    expected = [{**item, "kind": "fehler", "spec_gap": False} for item in expected]
+    assert [list(item) for item in written["findings"]] == [list(item) for item in expected]
     assert written["findings"] == expected
     text = (results / "p1.json").read_text(encoding="utf-8")
     assert json.loads(text) == written and "→" in text          # ensure_ascii=False
@@ -3735,6 +3748,7 @@ def test_b_record_needs_packet_marker(tmp_path, capsys):
     assert block.startswith("<!-- skill: deep-review")
 
     finding = {"file": "a/x.py", "line": 3, "summary": "s", "failure_scenario": "f",
+               "kind": "fehler", "spec_gap": False,
                "evidence": "x.py:3 `return x`"}
     ok = _payload(tmp_path, _object(plan, "p1", [finding]), "ok.json")
     # Bloße Liste, ohne Marke, fremde Marke: Exit 1, nichts geschrieben.
@@ -4295,7 +4309,8 @@ def test_cp6_f02_cli_output_and_stdin_are_utf8_safe(tmp_path, monkeypatch):
     assert "p1.json" in out.buffer.getvalue().decode("utf-8", errors="replace")
 
     # stdin wird als UTF-8 gelesen, nicht in der Kodierung des Systems.
-    text = json.dumps([{"file": "b/y.py", "line": 2, "summary": "Lösung"}], ensure_ascii=False)
+    text = json.dumps([{"file": "b/y.py", "line": 2, "summary": "Lösung", "kind": "fehler", "spec_gap": False}],
+                      ensure_ascii=False)
     monkeypatch.setattr(sys, "stdin", stream(text.encode("utf-8")))
     assert _cli_record(kit, root, run, "p2", "-", no_block=True) == 0
     stored = json.loads((directory / "results" / "p2.json").read_text(encoding="utf-8"))
@@ -5187,8 +5202,9 @@ def test_cp9b_f1_fix_rereview_spans_the_checkpoint_range_with_since(tmp_path, mo
     held = _finding("a.py", 5, "load wirft ungefangen")
     _record(kit, root, cp, "p1", [held])
     kit.merge(dir_cp)
+    # Ohne Urteil ist der Fund Stufe C; der Nutzer gibt ihn frei (Spec 30, Triage).
     fix_task = load_script("skills/subagent-dev/scripts/plan_to_tasks.py").fix_task_from_verdicts(
-        dir_cp / "findings.json", tmp_path / "tasks")
+        dir_cp / "findings.json", tmp_path / "tasks", accept=[1])
     listed = fix_task.read_text(encoding="utf-8")
 
     # Fix in der aufgerufenen c.py mit neuer raise-Stelle: Die Nachprüfung über
@@ -9664,3 +9680,83 @@ def test_cp9r2_f2_report_equals_header_for_call_and_definition_in_different_span
     assert len(items) > 1 and any(i["counterparts"] for i in items.values())
     rows = _cp9r2_rows(kit, tmp_path, directory, list(items))
     assert rows == {pid: str(i["counterparts"]) for pid, i in items.items()}
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil D: Felder eines Funds in record
+# --------------------------------------------------------------------------
+
+
+def _fields_run(kit, tmp_path):
+    return _single_run(kit, tmp_path, {"src/a.py": "x = 1\n"})
+
+
+def _field_finding(**fields):
+    base = {"file": "src/a.py", "line": 1, "summary": "Fund", "failure_scenario": "Ablauf",
+            "kind": "fehler", "spec_gap": False}
+    base.update(fields)
+    return {name: value for name, value in base.items() if value is not ...}
+
+
+def _stored(directory, packet="p1"):
+    return json.loads((directory / "results" / f"{packet}.json").read_text(encoding="utf-8"))["findings"]
+
+
+def test_finding_fields_are_kept_by_record(tmp_path):
+    kit = _kit()
+    root, plan, run, directory = _fields_run(kit, tmp_path)
+    finding = _field_finding(kind="regelverstoss", spec_gap=True, origin="vorbestehend", severe=True,
+                             rule="ERR-01", value=12, fremd="fällt weg")
+    _rec(kit, directory, "p1", "/code-review", _payload(tmp_path, [finding]))
+    (stored,) = _stored(directory)
+    assert stored == {"file": "src/a.py", "line": 1, "summary": "Fund", "failure_scenario": "Ablauf",
+                      "kind": "regelverstoss", "spec_gap": True, "origin": "vorbestehend", "severe": True,
+                      "rule": "ERR-01", "value": 12}
+
+
+def test_finding_fields_every_kind_is_accepted(tmp_path):
+    kit = _kit()
+    root, plan, run, directory = _fields_run(kit, tmp_path)
+    assert kit.FINDING_KINDS == ("fehler", "regelverstoss", "risiko", "stil", "struktur")
+    findings = [_field_finding(kind=kind, line=n, rule="ERR-01" if kind == "regelverstoss" else ...)
+                for n, kind in enumerate(kit.FINDING_KINDS, 1)]
+    _rec(kit, directory, "p1", "/code-review", _payload(tmp_path, findings))
+    assert [f["kind"] for f in _stored(directory)] == list(kit.FINDING_KINDS)
+
+
+def test_finding_fields_defaults_are_read_not_stored(tmp_path):
+    kit = _kit()
+    root, plan, run, directory = _fields_run(kit, tmp_path)
+    _rec(kit, directory, "p1", "/code-review", _payload(tmp_path, [_field_finding()]))
+    (stored,) = _stored(directory)
+    assert "origin" not in stored and "severe" not in stored and "rule" not in stored
+
+
+@pytest.mark.parametrize("fields, message", [
+    ({"kind": ...}, "ohne kind"),
+    ({"spec_gap": ...}, "ohne spec_gap"),
+    ({"kind": "bug"}, "ist keines von"),
+    ({"kind": "regelverstoss"}, "braucht rule"),
+    ({"spec_gap": "ja"}, "spec_gap muss true oder false"),
+    ({"severe": 1}, "severe muss true oder false"),
+    ({"origin": "alt"}, "origin 'alt' ist keines von"),
+    ({"rule": ""}, "rule muss eine Regel-ID"),
+    ({"value": [1]}, "value muss eine Zahl oder Text"),
+])
+def test_finding_fields_missing_or_wrong_are_rejected_with_the_field(tmp_path, fields, message):
+    kit = _kit()
+    root, plan, run, directory = _fields_run(kit, tmp_path)
+    marked = kit._ensure_markers(root, run)
+    result = {"marke": marked["packets"][0]["marker"], "stufe": kit.plan_level(marked),
+              "findings": [_field_finding(**fields)]}
+    with pytest.raises(kit.KitError, match=message):
+        kit.record(directory, "p1", "/code-review", _payload(tmp_path, result))
+    assert not (directory / "results" / "p1.json").exists()
+
+
+def test_finding_fields_stored_result_without_them_stays_readable(tmp_path):
+    kit = _kit()
+    old = {"file": "src/a.py", "line": 1, "summary": "Fund", "failure_scenario": None}
+    assert kit._clean_finding(old, 1, tmp_path) == old
+    with pytest.raises(kit.KitError, match="ist keines von"):
+        kit._clean_finding({**old, "kind": "bug"}, 1, tmp_path)

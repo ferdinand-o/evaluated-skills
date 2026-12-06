@@ -6939,11 +6939,63 @@ def _clean_line(line, where: str):
     return first if first == last else f"{first}-{last}"
 
 
-def _clean_finding(item, index: int, repo: Path) -> dict:
+# Felder für die Triage (Spec 30, Teil D). `kind` und `spec_gap` verlangt `record`.
+# Fehlt `origin`, gilt in einem Diff-Paket `diff`, fehlt `severe`, gilt `false`: Der
+# Standard wird gelesen, nicht gespeichert, damit ein Ergebnis bleibt, wie es kam.
+FINDING_KINDS = ("fehler", "regelverstoss", "risiko", "stil", "struktur")
+FINDING_ORIGINS = ("diff", "vorbestehend")
+RULE_KIND = "regelverstoss"
+
+
+def _triage_fields(item: dict, where: str, strict: bool) -> dict:
+    """Die Felder `kind`, `spec_gap`, `origin`, `severe`, `rule`, `value` eines Funds, geprüft.
+
+    `strict` gilt für `record`: Ohne `kind` oder `spec_gap` ist der Fund ein KitError. Ohne
+    `strict` (ein gespeichertes Ergebnis, auch aus einem Lauf vor diesen Feldern) bleibt ein
+    fehlendes Feld weg. Ein Feld mit falschem Wert ist in beiden Fällen ein KitError.
+    """
+    out: dict = {}
+    kind = item.get("kind")
+    if kind is None and strict:
+        raise KitError(f"{where} ohne kind (eines von {', '.join(FINDING_KINDS)})")
+    if kind is not None:
+        if kind not in FINDING_KINDS:
+            raise KitError(f"{where}: kind {kind!r} ist keines von {', '.join(FINDING_KINDS)}")
+        out["kind"] = kind
+    if item.get("spec_gap") is None and strict:
+        raise KitError(f"{where} ohne spec_gap (true, wenn das Verhalten nirgends festgelegt ist, sonst false)")
+    for name in ("spec_gap", "severe"):
+        value = item.get(name)
+        if value is not None:
+            if not isinstance(value, bool):
+                raise KitError(f"{where}: {name} muss true oder false sein, nicht {value!r}")
+            out[name] = value
+    origin = item.get("origin")
+    if origin is not None:
+        if origin not in FINDING_ORIGINS:
+            raise KitError(f"{where}: origin {origin!r} ist keines von {', '.join(FINDING_ORIGINS)}")
+        out["origin"] = origin
+    rule = item.get("rule")
+    if rule is not None:
+        if not isinstance(rule, str) or not rule.strip():
+            raise KitError(f"{where}: rule muss eine Regel-ID als Text sein")
+        out["rule"] = rule.strip()
+    elif strict and kind == RULE_KIND:
+        raise KitError(f"{where}: kind {RULE_KIND} braucht rule (Regel-ID von code-standards)")
+    value = item.get("value")
+    if value is not None:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise KitError(f"{where}: value muss eine Zahl oder Text sein")
+        out["value"] = value
+    return {name: out[name] for name in ("kind", "spec_gap", "origin", "severe", "rule", "value") if name in out}
+
+
+def _clean_finding(item, index: int, repo: Path, strict: bool = False) -> dict:
     """Ein Fund der JSON-Liste von `/code-review` (oder aus dem Brief) mit den festen Feldern
     `file` (Pfad im Repo, `_finding_path`), `line` (`_clean_line`: Zahl ≥ 0, `"a-b"` oder
     null), `summary` (Text, Pflicht), `failure_scenario` (Text oder null; fehlt: null) und
-    `evidence` (Text, optional; leer oder fehlend: das Feld fehlt).
+    `evidence` (Text, optional; leer oder fehlend: das Feld fehlt), dazu die Felder für die
+    Triage (`_triage_fields`; `strict` nur in `record`).
     Andere Felder fallen weg. Alles andere ist ein KitError mit der Nummer des Funds."""
     where = f"Fund {index}"
     if not isinstance(item, dict):
@@ -6966,6 +7018,7 @@ def _clean_finding(item, index: int, repo: Path) -> dict:
         raise KitError(f"{where} ({path}): evidence muss Text sein")
     if isinstance(evidence, str) and evidence.strip():
         out["evidence"] = evidence.strip()
+    out.update(_triage_fields(item, f"{where} ({path})", strict))
     return out
 
 
@@ -7160,6 +7213,9 @@ def record(run_path, packet, tool, payload_path, no_block=False):
         if stufe is not None and (not isinstance(stufe, str) or stufe not in LEVELS):
             raise KitError(f"stufe {stufe!r} ist keine Stufe aus {', '.join(LEVELS)} — nicht "
                            "angenommen")
+        # Erst wenn Paket, Marke und Stufe stimmen, zählen die Felder für die Triage: Wer das
+        # falsche Paket nennt, soll das lesen, nicht einen Befund über `kind`.
+        findings = [_clean_finding(item, i, repo, strict=True) for i, item in enumerate(items, 1)]
         shown = "-" if str(payload_path) == "-" else _shown_path(repo, payload_path)
         generated = (f"{SCRIPT_CMD} record --run {run_id} --packet {packet} --tool "
                      f"{shlex.quote(tool)}{' --no-block' if no_block else ''} {shlex.quote(shown)}")
