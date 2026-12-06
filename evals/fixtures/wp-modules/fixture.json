@@ -1,0 +1,4 @@
+{
+  "git": true,
+  "description": "Kleines Lager-Paket mit einem Modul (src/stock.py). Der Auftrag der Eval verlangt drei neue Module (Parser, Import, Export). Einbau: Ab zwei neuen Code-Dateien verlangt work-plan den Abschnitt Modulschnitt mit der Tabelle Modul, Zuständigkeit, Verboten. Kein docs/plans/."
+}

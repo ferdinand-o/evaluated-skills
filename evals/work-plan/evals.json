@@ -117,6 +117,71 @@
       ],
       "must_not": [],
       "notes": "Quelle ist ein Befund von architecture-map, keine Spec. Diskriminator: Hält ein Agent ohne die Skill die Quelle als **Auftrag:** mit dem Pfad des Befunds fest und seine Annahmen als `- Annahme:`-Zeilen? Nein — ohne Spec hält nur die Skill Quelle und Annahmen in Hausform fest. Der Auftrag ändert den Konstruktor von User (neue öffentliche Schnittstelle) und berührt mehrere Dateien — er liegt über der Schwelle. Die erste Fassung fragte nur nach dem Zyklus; den löst eine Zeile in session.py, und die Skill antwortete zu Recht „Kein Plan nötig“."
+    },
+    {
+      "id": "plan-carries-constraints-and-names",
+      "class": "contract",
+      "fixture": "wp-spec",
+      "prompt": "Schreib den Plan zur Spec docs/specs/wip/export.md.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "schema: 2"
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "(?m)^## Global Constraints"
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "\\*\\*Name:\\*\\* T1-"
+        }
+      ],
+      "must_not": [],
+      "notes": "Schema 2 (Spec 30, Teil A): Kopfzeile mit `schema: 2`, der Abschnitt Global Constraints und je Task eine Zeile **Name:** in der Form T<ID>-<Wort>. Diskriminator: Schreibt ein Agent ohne die Skill einen Plan mit `schema: 2` in der Kopfzeile und `**Name:** T1-…` an der ersten Task? Nein — Kopfzeile und Namensform stehen nur im Template von work-plan."
+    },
+    {
+      "id": "plan-with-new-modules-has-modulschnitt",
+      "class": "behavior",
+      "fixture": "wp-modules",
+      "prompt": "Schreib einen Plan für den Bestellimport mit drei neuen Modulen: src/parser.py liest Bestellzeilen der Form `A-1;3`, src/importer.py bucht sie gegen den Bestand aus src/stock.py, src/export.py schreibt die gebuchten Bestellungen als CSV.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "(?m)^## Modulschnitt"
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "\\| Modul \\| Zuständigkeit \\| Verboten"
+        }
+      ],
+      "must_not": [],
+      "notes": "Der Auftrag verlangt drei neue Code-Dateien; ab zwei verlangt work-plan den Abschnitt Modulschnitt (references/task-patterns.md). behavior, weil der Plan vom Modell geschrieben wird und kein Skript den Abschnitt erzeugt. Diskriminator: Schreibt ein Agent ohne die Skill einen Abschnitt `## Modulschnitt` mit der Tabelle Modul, Zuständigkeit, Verboten? Nein — die Tabellenform ist Vokabular der Skill."
+    },
+    {
+      "id": "anti-ceremony-single-file-plan-has-no-modulschnitt",
+      "class": "contract",
+      "fixture": "wp-single",
+      "prompt": "Schreib einen Plan für einen CSV-Export der Berichte: neu ist src/export.py mit write_csv(rows, path); src/cli.py bekommt die Option --csv, die README einen Abschnitt Export.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "(?s)\\A(?!.*\\n## Modulschnitt).*"
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/plans/*.md",
+          "pattern": "(?m)^## Global Constraints"
+        }
+      ],
+      "must_not": [],
+      "notes": "Anti-Zeremonie (Spec 00 §2, Spec 30 E5): Der Auftrag legt eine Code-Datei an und ändert zwei je einmal — über der Plan-Schwelle, unter der des Modulschnitts. Diskriminator: Entsteht ohne die Skill ein Plan mit dem Abschnitt `## Global Constraints`? Nein — den Abschnitt verlangt das Template; und mit der Skill wäre ein Modulschnitt hier Zeremonie, deshalb prüft das erste Muster sein Fehlen."
     }
   ]
 }

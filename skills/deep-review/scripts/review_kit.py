@@ -52,6 +52,7 @@ import datetime as dt
 import fnmatch
 import functools
 import hashlib
+import importlib.util
 import io
 import json
 import math
@@ -1020,6 +1021,92 @@ def plan_level(plan) -> str:
     return PROFILE_LEVELS[profile]
 
 
+# --- Teilprüfungen im Fokus quality (Spec 30, Teil E) ----------------------------------
+#
+# `plan --focus quality` rechnet je Teil eine Bedingung am Diff (`parts.py`) und legt für
+# jeden laufenden Teil eigene Pakete an: die geänderten Quelldateien ganz, am Stand des Ziels,
+# geschnitten wie im Pfad-Modus. Fehlt code-standards, bleibt es beim Auftrag „Fassung 2“.
+
+PARTS_SCRIPT = Path(__file__).resolve().parent / "parts.py"
+QUALITY_WITHOUT_RULES = "ohne Regel-IDs — code-standards fehlt"
+METRICS_FILE = "metrics.json"
+METRICS_COLLECTED = "erhoben"
+
+
+class NoPartsDue(KitError):
+    """Im Fokus `quality` trifft keine Bedingung einer Teilprüfung zu: kein Lauf, kein Fehler."""
+
+    def __init__(self, message: str, parts: list):
+        super().__init__(message)
+        self.parts = parts
+
+
+def _load_parts():
+    """Das Geschwister-Modul `parts.py`, über seinen Pfad geladen; None, wenn es fehlt."""
+    if not PARTS_SCRIPT.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("deep_review_parts", PARTS_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _metrics_for(module, repo: Path, target: str, files: list) -> tuple:
+    """`(Bericht von check oder None, Vermerk)`. Messwerte gibt es nur, wenn das Ziel `HEAD`
+    ist und der Arbeitsbaum ihm in diesen Dateien entspricht, weil `check` den Arbeitsbaum
+    liest. Geschrieben wird in einen temporären Ordner, nie in den Arbeitsbaum."""
+    if not files:
+        return None, "Messwerte nicht erhoben — keine Quelldatei im Bereich"
+    try:
+        head = _git(repo, "rev-parse", "HEAD").strip()
+    except KitError:
+        head = None
+    if head != target:
+        return None, "Messwerte nicht erhoben — das Ziel ist nicht HEAD"
+    try:
+        dirty = _git(repo, "status", "--porcelain", "--", *files).strip()
+    except KitError as exc:
+        return None, f"Messwerte nicht erhoben — Arbeitsbaum nicht prüfbar ({exc})"
+    if dirty:
+        return None, "Messwerte nicht erhoben — der Arbeitsbaum weicht vom Ziel ab"
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            return module.collect_metrics(repo, files, Path(scratch) / METRICS_FILE), METRICS_COLLECTED
+        except module.PartsError as exc:
+            return None, f"Messwerte nicht erhoben — {exc}"
+
+
+def _quality_parts(repo: Path, span: Span, reviewed: dict) -> dict | None:
+    """Die Teilprüfungen für einen Bereich: None, wenn `parts.py` oder code-standards fehlt
+    (dann gilt der Auftrag „Fassung 2“); sonst `module`, `parts` (je Teil `name`, `runs`,
+    `reason`), `sources` (die geänderten Quelldateien am Ziel), `metrics` und `metrics_note`."""
+    module = _load_parts()
+    if module is None or not module.available():
+        return None
+    sources = [path for path in reviewed if module.is_source(path)]
+    diff_text = _git(repo, "diff", "--no-color", "--no-renames", f"{span.base}..{span.target}",
+                     "--", *reviewed) if reviewed else ""
+    metrics, note = _metrics_for(module, repo, span.target, sources)
+    return {"module": module, "parts": module.part_conditions(diff_text, metrics), "sources": sources,
+            "metrics": metrics, "metrics_note": note}
+
+
+def _quality_plan(repo, quality: dict, resolved: str, generated: str, profile, with_tests, level, verify):
+    """Der Plan mit Teil-Paketen, oder `NoPartsDue`, wenn kein Teil läuft."""
+    running = [part["name"] for part in quality["parts"] if part["runs"]]
+    if not running or not quality["sources"]:
+        reasons = "; ".join(f"{part['name']}: {part['reason']}" for part in quality["parts"])
+        raise NoPartsDue(f"{quality['module'].NONE_DUE} ({reasons})", quality["parts"])
+    plan = build_path_plan(repo, quality["sources"], profile, "quality", with_tests, level=level,
+                           target=resolved.rsplit("..", 1)[-1], verify=verify,
+                           quality={**quality, "range": resolved, "generated": generated})
+    if quality["metrics"] is not None:
+        directory = run_dir(repo, plan["_meta"]["run"])
+        _write_text(directory / METRICS_FILE,
+                    json.dumps(quality["metrics"], indent=1, ensure_ascii=False) + "\n")
+    return plan
+
+
 def build_plan(repo, rng, profile, focus, split_at, with_tests, level=None, verify=None):
     """Paketplan für `rng` schreiben und zurückgeben (Spec 26, Ablauf Schritt 2).
 
@@ -1082,6 +1169,13 @@ def build_plan(repo, rng, profile, focus, split_at, with_tests, level=None, veri
     resolved = range_text(span)
     reviewed, not_reviewed = _sorted_files(stat.counts, with_tests, f"in {rng!r}")
     packet_size = min(PACKET_SIZE, split_at)
+    command = _plan_command(rng, profile, focus, split_at, with_tests, level, verify)
+    quality_note = None
+    if focus == "quality":
+        quality = _quality_parts(repo, span, reviewed)
+        if quality is not None:
+            return _quality_plan(repo, quality, resolved, command, profile, with_tests, level, verify)
+        quality_note = QUALITY_WITHOUT_RULES
 
     packed = _pack(reviewed, focus, split_at, packet_size, repo, span)
     split = len(packed) > 1
@@ -1093,8 +1187,9 @@ def build_plan(repo, rng, profile, focus, split_at, with_tests, level=None, veri
                for p in packed]
     head = {"mode": "range", "range": resolved, "base": span.base, "target": span.target,
             "log_base": span.log_base, "root": root}
-    return _write_new_plan(repo, span, _plan_command(rng, profile, focus, split_at, with_tests,
-                                                     level, verify),
+    if quality_note:
+        head["quality_note"] = quality_note
+    return _write_new_plan(repo, span, command,
                            head, profile, focus, level, split_at, packet_size, packets,
                            reviewed, not_reviewed, verify)
 
@@ -1325,8 +1420,25 @@ def _path_command(paths: list, profile: str, focus: str, with_tests: bool, level
     return cmd + (" --with-tests" if with_tests else "")
 
 
+def _part_packets(packed: list, quality: dict) -> list:
+    """Je laufendem Teil eine Kopie der Pakete des Pfads, mit `part` und den Regel-IDs des
+    Auftrags (`rules`), an denen `record` einen Fund prüft."""
+    module, packets = quality["module"], []
+    for part in quality["parts"]:
+        if not part["runs"]:
+            continue
+        for packet in packed:
+            try:
+                rules = module.part_rules(part["name"], packet["files"])
+            except module.PartsError as exc:
+                raise KitError(f"Teilprüfung {part['name']}: {exc}") from None
+            packets.append({**packet, "id": f"{part['name']}-{packet['id']}", "part": part["name"],
+                            "rules": rules["ids"]})
+    return packets
+
+
 def build_path_plan(repo, paths, profile, focus, with_tests, *, level=None, target=None,
-                    verify=None):
+                    verify=None, quality=None):
     """Paketplan für Pfade schreiben und zurückgeben (Spec 28, Ablauf Schritt 1: `plan
     --path`).
 
@@ -1364,11 +1476,17 @@ def build_path_plan(repo, paths, profile, focus, with_tests, *, level=None, targ
     reviewed, not_reviewed = _sorted_files(stat.counts, with_tests,
                                            f"im Pfad {','.join(wanted)!r}")
     packed = _pack(reviewed, focus, PATH_SPLIT_AT, PATH_PACKET_SIZE, repo, span)
+    if quality is not None:
+        packed = _part_packets(packed, quality)
     packets = [{**p, "range": None, "reused_from": None} for p in packed]
     head = {"mode": "path", "paths": wanted, "range": f"{base}..{target_sha}", "base": base,
             "target": target_sha, "log_base": None, "root": False}
-    return _write_new_plan(repo, span, _path_command(wanted, profile, focus, with_tests, level,
-                                                     target, verify),
+    if quality is not None:
+        # Der Bereich, den der Nutzer nannte; `range` ist der des Pfad-Modus (Ziel ohne die Dateien).
+        head.update({"parts": quality["parts"], "quality_range": quality["range"],
+                     "metrics": quality["metrics_note"]})
+    return _write_new_plan(repo, span, quality["generated"] if quality is not None else
+                           _path_command(wanted, profile, focus, with_tests, level, target, verify),
                            head, profile, focus, level, PATH_SPLIT_AT, PATH_PACKET_SIZE,
                            packets, reviewed, not_reviewed, verify)
 
@@ -5933,6 +6051,35 @@ def _prompt_inputs(repo: Path, plan: dict, delphi: bool) -> _PromptInputs:
                          tuple(plan.get("notes") or ()))
 
 
+def _part_task(directory: Path, packet: dict) -> str:
+    """Der Auftrag eines Teil-Pakets: der Text des Teils aus `references/parts.md`, die
+    Regelzeilen des Teils für die Sprachen des Pakets und die Messwerte seiner Dateien."""
+    module = _load_parts()
+    if module is None:
+        raise KitError(f"Paket {packet.get('id')} ist ein Teil-Paket, aber {PARTS_SCRIPT.name} fehlt")
+    try:
+        text = module.part_text(packet["part"])
+        rules = module.part_rules(packet["part"], packet["files"])
+    except module.PartsError as exc:
+        raise KitError(f"Teilprüfung {packet['part']}: {exc}") from None
+    if rules["state"] != "ok":
+        raise KitError(f"Teilprüfung {packet['part']}: {module.MISSING_NOTE}")
+    try:
+        metrics = json.loads((directory / METRICS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        metrics = None
+    if metrics is None:
+        plan_note = None
+        with contextlib.suppress(OSError, ValueError):
+            plan_note = json.loads((directory / "plan.json").read_text(encoding="utf-8")).get("metrics")
+        measured = plan_note if plan_note and plan_note != METRICS_COLLECTED else "Messwerte nicht erhoben — metrics.json fehlt"
+    else:
+        measured = "\n".join(module.metrics_lines(metrics, packet["files"])) or "Keine Größenmeldung in den Dateien dieses Pakets."
+    return (f"Teilprüfung `{packet['part']}` (Paket `{packet['id']}`).\n\n{text}\n\n"
+            f"## Regeln\n\n{rules['text'] or 'Keine Regel dieses Teils für die Sprachen des Pakets.'}\n\n"
+            f"## Messwerte\n\n{measured}")
+
+
 def write_prompt(run_path, packet, block, level, *, inputs=None):
     """`packets/<id>.prompt.md` im Laufordner `run_path` schreiben (Spec 28, Ablauf Schritt 3):
     die Kopfzeile wie bei `packets/<id>.md` (`_packet_header`), direkt darunter der Hinweis,
@@ -5966,6 +6113,8 @@ def write_prompt(run_path, packet, block, level, *, inputs=None):
         inputs = _prompt_inputs(repo, _read_plan(directory / "plan.json", run_id),
                                 _has_delphi(packet))
     task = inputs.task.replace("<von>..<bis>", str(rng)).replace("<id>", pid)
+    if packet.get("part"):
+        task = _part_task(directory, packet)
     shown_spans = _spans_text(packet)
     area = f"## Bereich\n\n`{rng}`"
     if inputs.paths:
@@ -5997,13 +6146,32 @@ def write_prompt(run_path, packet, block, level, *, inputs=None):
         rule = (f"\n- `stufe` ist die Stufe, mit der `/code-review` wirklich lief "
                 f"(`{'`, `'.join(LEVELS)}`), nicht abgeschrieben: Lief es unter `{level}`, "
                 "steht hier die niedrigere.")
+    if packet.get("part"):
+        example = ('  {"file": "...", "line": 12, "summary": "...", "failure_scenario": "...", '
+                   '"rule": "<Regel-ID>", "origin": "diff", "value": 3}')
+        fields = ("- `rule` ist Pflicht: eine der Regel-IDs aus dem Abschnitt „Regeln“ dieses Auftrags; "
+                  "eine andere weist `record` ab.\n"
+                  "- `line` ist Pflicht: eine Zeile oder ein Bereich `\"a-b\"`.\n"
+                  "- `origin` ist Pflicht: `diff`, wenn der geprüfte Bereich den Mangel eingeführt oder "
+                  "vergrößert hat, sonst `vorbestehend`.\n"
+                  "- `value` (Messwert als Zahl oder Text) oder `failure_scenario` ist Pflicht.\n"
+                  "- `kind` setzt das Skript auf `struktur`; `spec_gap` und `severe` sind optional.\n")
+    else:
+        example = ('  {"file": "...", "line": 12, "summary": "...", "failure_scenario": "...", '
+                   '"kind": "fehler", "spec_gap": false, "evidence": "..."}')
+        fields = (f"- `kind` ist je Fund Pflicht: eines von `{'`, `'.join(FINDING_KINDS)}`. Bei "
+                  f"`{RULE_KIND}` nennt `rule` die Regel-ID.\n"
+                  "- `spec_gap` ist je Fund Pflicht: `true`, wenn das richtige Verhalten nirgends "
+                  "festgelegt ist (Spec, Auftrag, Doku), sonst `false`.\n"
+                  "- Optional: `origin` (`diff` oder `vorbestehend`; ohne Angabe `diff`), `severe` "
+                  "(`true` bei Sicherheit oder Datenverlust), `value` (Messwert als Zahl oder Text).\n")
     parts.append(
         f"## Rückgabeformat\n\n{ask}\n\n"
         f'```json\n{{"marke": "<marke>",{stufe} "findings": [\n'
-        '  {"file": "...", "line": 12, "summary": "...", "failure_scenario": "...", '
-        '"evidence": "..."}\n]}\n```\n\n'
+        f'{example}\n]}}\n```\n\n'
         "- `findings` sind die Funde im Format oben (`file`, `line`, `summary`, "
         "`failure_scenario`); bei keinem Fund `\"findings\": []`.\n"
+        f"{fields}"
         "- `evidence` ist je Fund optional: der Befehl und seine Ausgabe oder zitierte Zeilen "
         f"mit `Datei:Zeile`.{rule}")
     path = directory / "packets" / f"{pid}.prompt.md"
@@ -6939,11 +7107,64 @@ def _clean_line(line, where: str):
     return first if first == last else f"{first}-{last}"
 
 
-def _clean_finding(item, index: int, repo: Path) -> dict:
+# Felder für die Triage (Spec 30, Teil D). `kind` und `spec_gap` verlangt `record`.
+# Fehlt `origin`, gilt in einem Diff-Paket `diff`, fehlt `severe`, gilt `false`: Der
+# Standard wird gelesen, nicht gespeichert, damit ein Ergebnis bleibt, wie es kam.
+FINDING_KINDS = ("fehler", "regelverstoss", "risiko", "stil", "struktur")
+FINDING_ORIGINS = ("diff", "vorbestehend")
+PART_KIND = "struktur"            # `kind` jedes Funds aus einem Teil-Paket
+RULE_KIND = "regelverstoss"
+
+
+def _triage_fields(item: dict, where: str, strict: bool) -> dict:
+    """Die Felder `kind`, `spec_gap`, `origin`, `severe`, `rule`, `value` eines Funds, geprüft.
+
+    `strict` gilt für `record`: Ohne `kind` oder `spec_gap` ist der Fund ein KitError. Ohne
+    `strict` (ein gespeichertes Ergebnis, auch aus einem Lauf vor diesen Feldern) bleibt ein
+    fehlendes Feld weg. Ein Feld mit falschem Wert ist in beiden Fällen ein KitError.
+    """
+    out: dict = {}
+    kind = item.get("kind")
+    if kind is None and strict:
+        raise KitError(f"{where} ohne kind (eines von {', '.join(FINDING_KINDS)})")
+    if kind is not None:
+        if kind not in FINDING_KINDS:
+            raise KitError(f"{where}: kind {kind!r} ist keines von {', '.join(FINDING_KINDS)}")
+        out["kind"] = kind
+    if item.get("spec_gap") is None and strict:
+        raise KitError(f"{where} ohne spec_gap (true, wenn das Verhalten nirgends festgelegt ist, sonst false)")
+    for name in ("spec_gap", "severe"):
+        value = item.get(name)
+        if value is not None:
+            if not isinstance(value, bool):
+                raise KitError(f"{where}: {name} muss true oder false sein, nicht {value!r}")
+            out[name] = value
+    origin = item.get("origin")
+    if origin is not None:
+        if origin not in FINDING_ORIGINS:
+            raise KitError(f"{where}: origin {origin!r} ist keines von {', '.join(FINDING_ORIGINS)}")
+        out["origin"] = origin
+    rule = item.get("rule")
+    if rule is not None:
+        if not isinstance(rule, str) or not rule.strip():
+            raise KitError(f"{where}: rule muss eine Regel-ID als Text sein")
+        out["rule"] = rule.strip()
+    elif strict and kind == RULE_KIND:
+        raise KitError(f"{where}: kind {RULE_KIND} braucht rule (Regel-ID von code-standards)")
+    value = item.get("value")
+    if value is not None:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            raise KitError(f"{where}: value muss eine Zahl oder Text sein")
+        out["value"] = value
+    return {name: out[name] for name in ("kind", "spec_gap", "origin", "severe", "rule", "value") if name in out}
+
+
+def _clean_finding(item, index: int, repo: Path, strict: bool = False) -> dict:
     """Ein Fund der JSON-Liste von `/code-review` (oder aus dem Brief) mit den festen Feldern
     `file` (Pfad im Repo, `_finding_path`), `line` (`_clean_line`: Zahl ≥ 0, `"a-b"` oder
     null), `summary` (Text, Pflicht), `failure_scenario` (Text oder null; fehlt: null) und
-    `evidence` (Text, optional; leer oder fehlend: das Feld fehlt).
+    `evidence` (Text, optional; leer oder fehlend: das Feld fehlt), dazu die Felder für die
+    Triage (`_triage_fields`; `strict` nur in `record`).
     Andere Felder fallen weg. Alles andere ist ein KitError mit der Nummer des Funds."""
     where = f"Fund {index}"
     if not isinstance(item, dict):
@@ -6966,6 +7187,7 @@ def _clean_finding(item, index: int, repo: Path) -> dict:
         raise KitError(f"{where} ({path}): evidence muss Text sein")
     if isinstance(evidence, str) and evidence.strip():
         out["evidence"] = evidence.strip()
+    out.update(_triage_fields(item, f"{where} ({path})", strict))
     return out
 
 
@@ -7088,6 +7310,27 @@ def _is_code_review(tool: str) -> bool:
     return name == CODE_REVIEW or name.startswith(CODE_REVIEW + " ")
 
 
+def _part_finding(item, index: int, packet: dict):
+    """Ein Fund in einem Teil-Paket (Spec 30, Teil E): nur mit `rule` aus den Regeln dieses
+    Auftrags, einer Zeile, `origin`, und `value` oder `failure_scenario`. `kind` setzt das
+    Skript auf `struktur`; fehlt `spec_gap`, gilt `false`."""
+    if not isinstance(item, dict):
+        return item
+    where = f"Fund {index} (Teil-Paket {packet['id']})"
+    allowed = packet.get("rules") or []
+    if item.get("rule") not in allowed:
+        raise KitError(f"{where}: rule {item.get('rule')!r} steht nicht im Auftrag dieses Pakets "
+                       f"(Regeln: {', '.join(allowed) or 'keine'}) — nicht angenommen")
+    if item.get("line") in (None, ""):
+        raise KitError(f"{where} ohne line — ein Teil-Fund nennt eine Zeile")
+    if item.get("origin") is None:
+        raise KitError(f"{where} ohne origin ({', '.join(FINDING_ORIGINS)})")
+    scenario = item.get("failure_scenario")
+    if item.get("value") is None and not (isinstance(scenario, str) and scenario.strip()):
+        raise KitError(f"{where} ohne value und ohne failure_scenario — eines von beiden ist Pflicht")
+    return {**item, "kind": PART_KIND, "spec_gap": item.get("spec_gap", False)}
+
+
 def record(run_path, packet, tool, payload_path, no_block=False):
     """`record --run <lauf> --packet <id> --tool <werkzeug> [--no-block] <datei>`: das
     Ergebnis eines Pakets annehmen (Spec 26, Ablauf Schritt 4; Spec 28, Ablauf Schritt 4).
@@ -7136,7 +7379,10 @@ def record(run_path, packet, tool, payload_path, no_block=False):
         if os.path.lexists(target):
             raise KitError(f"Paket {packet} von Lauf {run_id} hat schon ein Ergebnis "
                            f"({_shown_path(repo, target)}) — ein zweites wird nicht angenommen")
-        expected = plan["packets"][ids.index(packet)].get("marker")
+        spec = plan["packets"][ids.index(packet)]
+        if spec.get("part"):
+            items = [_part_finding(item, i, spec) for i, item in enumerate(items, 1)]
+        expected = spec.get("marker")
         valid = isinstance(marke, str) and marke == expected
         if not no_block:
             if bare:
@@ -7160,6 +7406,9 @@ def record(run_path, packet, tool, payload_path, no_block=False):
         if stufe is not None and (not isinstance(stufe, str) or stufe not in LEVELS):
             raise KitError(f"stufe {stufe!r} ist keine Stufe aus {', '.join(LEVELS)} — nicht "
                            "angenommen")
+        # Erst wenn Paket, Marke und Stufe stimmen, zählen die Felder für die Triage: Wer das
+        # falsche Paket nennt, soll das lesen, nicht einen Befund über `kind`.
+        findings = [_clean_finding(item, i, repo, strict=True) for i, item in enumerate(items, 1)]
         shown = "-" if str(payload_path) == "-" else _shown_path(repo, payload_path)
         generated = (f"{SCRIPT_CMD} record --run {run_id} --packet {packet} --tool "
                      f"{shlex.quote(tool)}{' --no-block' if no_block else ''} {shlex.quote(shown)}")
@@ -7266,7 +7515,29 @@ def _merged(group: list, rank: dict, extra=()) -> dict:
     evidence = joined("evidence")
     if evidence is not None:
         merged["evidence"] = evidence
+    merged.update(_merged_triage_fields([s.finding for s in group]))
     return merged
+
+
+def _merged_triage_fields(findings: list) -> dict:
+    """Die Felder für die Triage im vereinigten Fund (Spec 30, Teil D). `kind` und `rule` sind
+    in einer Gruppe gleich (`_merge_sources`); ein Fund aus einem Lauf vor diesen Feldern hat
+    `kind: null`. `spec_gap` und `severe` gelten, sobald eine Quelle sie setzt, `origin` ist
+    `diff`, sobald eine Quelle `diff` nennt oder keine eines nennt, sonst `vorbestehend`."""
+    head = findings[0]
+    out = {"kind": head.get("kind")}
+    if head.get("rule") is not None:
+        out["rule"] = head["rule"]
+    if head.get("kind") is None:
+        return out
+    origins = [f.get("origin") for f in findings if f.get("origin") is not None]
+    out["spec_gap"] = any(f.get("spec_gap") is True for f in findings)
+    out["origin"] = "vorbestehend" if origins and "diff" not in origins else "diff"
+    out["severe"] = any(f.get("severe") is True for f in findings)
+    value = next((f["value"] for f in findings if f.get("value") is not None), None)
+    if value is not None:
+        out["value"] = value
+    return out
 
 
 def _merge_sources(sources: list, rank: dict, plan_spans=None) -> list:
@@ -7297,18 +7568,24 @@ def _merge_sources(sources: list, rank: dict, plan_spans=None) -> list:
             else:
                 spans.append((span, order, source))
         spans.sort(key=lambda t: (t[0], t[1]))
-        groups, anchor, reach = [], None, None   # reach: das späteste Ende eines Glieds
+        # Vereinigt wird nur bei gleichem `kind` und gleicher `rule` (Spec 30): Ein Fehler
+        # und ein Regelverstoß an derselben Stelle bleiben zwei Funde. Je Art eine offene
+        # Gruppe mit ihrem Anker und `reach`, dem spätesten Ende eines Glieds.
+        groups: list[list] = []
         member_lines: list[list] = []            # je Gruppe die Zeilen ihrer Glieder
+        open_groups: dict[tuple, list] = {}      # Art -> [Index der Gruppe, Anker, reach]
         for span, _order, source in spans:
+            sort_of = (source.finding.get("kind"), source.finding.get("rule"))
+            current = open_groups.get(sort_of)
             # Nach Anfang sortiert: Überschneidung mit einem Glied, wenn sie bis `reach` beginnt.
-            if groups and (span[0] - anchor <= MERGE_LINE_GAP or span[0] <= reach):
-                groups[-1].append(source)
-                member_lines[-1].append(span)
-                reach = max(reach, span[1])
+            if current and (span[0] - current[1] <= MERGE_LINE_GAP or span[0] <= current[2]):
+                groups[current[0]].append(source)
+                member_lines[current[0]].append(span)
+                current[2] = max(current[2], span[1])
             else:
                 groups.append([source])
                 member_lines.append([span])
-                anchor = reach = span[1]
+                open_groups[sort_of] = [len(groups) - 1, span[1], span[1]]
         ranges = (plan_spans or {}).get(path, ())
         # Das Spannen-Paket nur zu einer Gruppe mit einer Quelle aus einem Ergebnis dieses
         # Plans: eine nur aus übernommenen Funden behält `packets: []`.
@@ -7379,9 +7656,121 @@ def merge(run_path):
         digest = _plan_digest(plan, run_id)
         merged = _judged_findings(plan, keyed, accepted, _load_verdicts(directory, run_id, digest),
                                   _inherited(directory, keyed))
+        _stamp_findings(directory, repo, plan, merged)
         meta = {"generated": f"{SCRIPT_CMD} merge --run {run_id}", "run": run_id,
                 "plan": digest}
         return write_json(directory / "findings.json", meta, {"findings": merged})
+
+
+# Was nur `merge` setzt, nie der Reviewer (Spec 30, Teil D): die Kennung, der Fingerabdruck
+# und die Belegstufe eines vereinigten Funds.
+STAMP_FIELDS = ("id", "fingerprint", "evidence_level")
+IDS_FILE = "ids.json"             # Fund-Schlüssel -> ULID, je Lauf
+ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+LEVEL_CONFIRMED, LEVEL_OPEN = "B", "C"
+TS_DEFINITION_RE = re.compile(
+    r"^\s*(?:export\s+(?:default\s+)?)?(?:async\s+)?(?:function\s*\*?\s*([A-Za-z_$][\w$]*)"
+    r"|class\s+([A-Za-z_$][\w$]*)|(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s*)?(?:\(|function\b))")
+PAS_HEAD_NAME_RE = re.compile(r"^\s*(?:class\s+)?(?:procedure|function|constructor|destructor)\s+([\w.]+)",
+                              re.IGNORECASE)
+TS_SUFFIXES_FOR_SYMBOL = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+
+
+def new_ulid() -> str:
+    """Eine ULID: 48 Bit Zeit in Millisekunden, 80 Bit Zufall, 26 Zeichen Crockford-Base32."""
+    number = (int(time.time() * 1000) << 80) | secrets.randbits(80)
+    return "".join(ULID_ALPHABET[(number >> shift) & 31] for shift in range(125, -1, -5))
+
+
+def _python_symbol(data: bytes, path: str, line: int) -> str | None:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(data, filename=path)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return None
+    names, node = [], tree
+    while True:
+        inner = next((child for child in ast.iter_child_nodes(node)
+                      if isinstance(child, (*_FUNCS, ast.ClassDef))
+                      and min([child.lineno] + [d.lineno for d in child.decorator_list]) <= line
+                      <= (child.end_lineno or child.lineno)), None)
+        if inner is None:
+            return ".".join(names) or None
+        names.append(inner.name)
+        node = inner
+
+
+def _last_head_symbol(text: str, line: int, pattern: re.Pattern) -> str | None:
+    found = None
+    for number, row in enumerate(text.split("\n"), 1):
+        if number > line:
+            break
+        match = pattern.match(row)
+        if match:
+            found = next(group for group in match.groups() if group)
+    return found
+
+
+def _enclosing_symbol(path: str, data: bytes, line: int) -> str | None:
+    """Der Name der Definition, in der `line` liegt: Python über `ast` (innerste Funktion oder
+    Klasse, mit den äußeren als `A.b`), Delphi und TypeScript über den letzten Kopf einer
+    Definition bis zu dieser Zeile. Andere Sprachen: keiner."""
+    suffix = PurePosixPath(path).suffix.lower()
+    if suffix in PYTHON_SUFFIXES:
+        return _python_symbol(data, path, line)
+    if suffix in DELPHI_SUFFIXES:
+        return _last_head_symbol(mask_pascal(_pas_text(data)), line, PAS_HEAD_NAME_RE)
+    if suffix in TS_SUFFIXES_FOR_SYMBOL:
+        return _last_head_symbol(data.decode("utf-8", errors="replace"), line, TS_DEFINITION_RE)
+    return None
+
+
+def finding_fingerprint(finding: dict, repo: Path, target: str = "HEAD") -> str | None:
+    """`<kind>|<file>|<symbol>` für einen Fund, oder None, wenn `kind`, die Zeile oder die
+    umgebende Definition nicht bestimmbar ist. Gelesen wird der Stand der Datei am Ziel des
+    Plans. Der Fingerabdruck ist grob: Er legt einen Fund vor, er sperrt nie."""
+    span = _line_span(finding.get("line"))
+    if not finding.get("kind") or span is None:
+        return None
+    try:
+        data = _git_bytes(Path(repo), "show", f"{target}:{finding['file']}")
+    except KitError:
+        return None
+    symbol = _enclosing_symbol(finding["file"], data, span[0])
+    return f"{finding['kind']}|{finding['file']}|{symbol}" if symbol else None
+
+
+def _read_ids(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    ids = data.get("ids") if isinstance(data, dict) else None
+    return {k: v for k, v in ids.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(ids, dict) else {}
+
+
+def _stamp_findings(directory: Path, repo: Path, plan: dict, merged: list) -> None:
+    """`id`, `fingerprint` und `evidence_level` in jeden vereinigten Fund schreiben.
+
+    Die `id` ist je Fund-Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im
+    Laufordner); ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat.
+    Stufe B verlangt die Bestätigung im frischen Kontext (`verdict: bestätigt`), sonst C;
+    Stufe A vergibt dieses Skript nicht, weil es nichts ausführt.
+    """
+    run_id = plan["_meta"]["run"]
+    ids = _read_ids(directory / IDS_FILE)
+    for finding in merged:
+        key = _finding_key(finding)
+        if key not in ids:
+            earlier = finding.get("reused_from") if not finding.get("packets") else None
+            ids[key] = _read_ids(directory.parent / str(earlier) / IDS_FILE).get(key) if earlier else None
+            ids[key] = ids[key] or new_ulid()
+        finding["id"] = ids[key]
+        finding["fingerprint"] = finding_fingerprint(finding, repo, plan.get("target") or "HEAD")
+        finding["evidence_level"] = LEVEL_CONFIRMED if finding.get("verdict") == "bestätigt" else LEVEL_OPEN
+    write_json(directory / IDS_FILE, {"generated": f"{SCRIPT_CMD} merge --run {run_id}", "run": run_id},
+               {"ids": {key: ids[key] for key in sorted(ids)}})
 
 
 def _source_key(file, packet, reused_from, line, summary, scenario) -> str:
@@ -7678,16 +8067,14 @@ class _RunState(NamedTuple):
 
     def verdict_counts(self) -> tuple:
         """`(bestätigt, widerlegt, unklar, offen)` über die Funde aus `findings.json`; offen
-        sind Funde ohne Urteil, die einen Prüfauftrag bräuchten (ohne `evidence`). Ein Fund mit
-        `evidence` und ohne Urteil zählt in keiner Spalte: er gilt als belegt."""
+        sind Funde ohne Urteil. Auch ein Fund mit `evidence` braucht eines (Spec 30): Der
+        Beleg des Reviewers ersetzt die Bestätigung im frischen Kontext nicht."""
         counts = Counter(f.get("verdict") for f in self.findings)
         return (*(counts[v] for v in VERDICTS), len(self.unverified_findings()))
 
     def unverified_findings(self) -> list:
-        """Die Nummern (1-basiert in `findings.json`) der Funde ohne `evidence` und ohne Urteil."""
-        return [n for n, f in enumerate(self.findings, 1)
-                if f.get("verdict") not in VERDICTS
-                and not (isinstance(f.get("evidence"), str) and f["evidence"].strip())]
+        """Die Nummern (1-basiert in `findings.json`) der Funde ohne Urteil."""
+        return [n for n, f in enumerate(self.findings, 1) if f.get("verdict") not in VERDICTS]
 
     def no_block(self) -> list:
         """Pakete mit angenommenem Ergebnis ohne Marke des Pakets, in Plan-Reihenfolge."""
@@ -7773,8 +8160,9 @@ def _one_line(text) -> str:
 
 def _notes_text(plan: dict) -> str:
     """`- Hinweise:` je Eintrag von `notes`: `<paket> <kind>`, Dateien in Klammern, mit `; `
-    getrennt, gleiche Einträge einmal; ohne Hinweis `keine`."""
-    parts = []
+    getrennt, gleiche Einträge einmal; ohne Hinweis `keine`. Lief der Fokus quality ohne
+    Teilprüfungen, steht `quality_note` des Plans voran (`Fokus quality: ohne Regel-IDs — …`)."""
+    parts = [f"Fokus quality: {plan['quality_note']}"] if plan.get("quality_note") else []
     for note in plan.get("notes") or []:
         part = f"{note['packet']} {note['kind']}"
         if note.get("files"):
@@ -8229,8 +8617,8 @@ def write_verify(run_path):
                     old.unlink()
         written = []
         for number, finding in enumerate(findings, 1):
-            if isinstance(finding.get("evidence"), str) and finding["evidence"].strip():
-                continue
+            # Auch ein Fund mit `evidence` bekommt einen Prüfauftrag (Spec 30): Stufe B
+            # verlangt die Bestätigung im frischen Kontext, nicht den Beleg des Reviewers.
             if _verdict_for(finding, given, inherited) is not None:
                 continue
             path = directory / VERIFY_DIR / f"{number}.md"
@@ -8389,8 +8777,18 @@ def _cmd_plan(args) -> int:
                                level=args.level, target=args.target,
                                verify=True if args.verify else None)
     else:
-        plan = build_plan(repo, args.rng, args.profile, args.focus, args.split_at,
-                          args.with_tests, args.level, True if args.verify else None)
+        try:
+            plan = build_plan(repo, args.rng, args.profile, args.focus, args.split_at,
+                              args.with_tests, args.level, True if args.verify else None)
+        except NoPartsDue as due:
+            for part in due.parts:
+                print(f"Teil {part['name']}: läuft nicht — {part['reason']}")
+            print(f"{due} — kein Lauf, keine Pakete")
+            return 0
+        if plan.get("parts") and since:
+            shutil.rmtree(run_dir(repo, plan["_meta"]["run"]), ignore_errors=True)
+            raise KitError("--since gilt nicht mit Teilprüfungen (Fokus quality): Ein Teil-Paket "
+                           "prüft den Stand am Ziel ohne frühere Läufe")
     # build_plan legt die .gitignore des Cache-Ordners an, wenn sie fehlte; das sagt plan.
     created = fresh and os.path.lexists(ignore)
     run_id = plan["_meta"]["run"]
@@ -8418,6 +8816,12 @@ def _cmd_plan(args) -> int:
              if plan.get("mode") == "path" else f"Bereich: {plan['range']}")
     print(f"{where} · Profil {plan['profile']} · Fokus {plan['focus']} · "
           f"split: {'true' if plan['split'] else 'false'} · {plan['changed_lines']} Zeilen")
+    for part in plan.get("parts", []):
+        print(f"Teil {part['name']}: {'läuft' if part['runs'] else 'läuft nicht'} — {part['reason']}")
+    if plan.get("parts"):
+        print(f"Messwerte: {plan.get('metrics')}")
+    if plan.get("quality_note"):
+        print(f"Fokus quality: {plan['quality_note']}")
     for packet in plan["packets"]:
         shown_spans = _spans_text(packet)
         print(f"{packet['id']}: {len(packet['files'])} Datei(en), {packet['changed_lines']} Zeilen"

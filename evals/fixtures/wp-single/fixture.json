@@ -1,0 +1,4 @@
+{
+  "git": true,
+  "description": "Anti-Zeremonie-Fall für den Modulschnitt von work-plan: ein kleines Berichts-Paket. Der Auftrag der Eval legt eine Code-Datei an (src/export.py) und ändert zwei je einmal (src/cli.py, README.md). Einbau: Das liegt über der Plan-Schwelle, aber unter der des Modulschnitts (zwei neue Code-Dateien) — der Plan trägt Global Constraints und keinen Abschnitt Modulschnitt. Kein docs/plans/."
+}

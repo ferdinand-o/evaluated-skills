@@ -80,8 +80,46 @@ nach rund 50 Zeichen, ein langer Kriterien-Titel im Task-Titel galt deshalb als 
 Der Unit-Test nutzte nur kurze Titel. Behoben in einem eigenen Commit, der Unit-Test hat
 jetzt einen Titel über 50 Zeichen.
 
+## Spec 30 (2026-12-06)
+
+Spec 30 hebt das Template auf `schema: 2`: `## Global Constraints` ist Pflicht, jede Task trägt
+`**Name:** T<ID>-<Wort>`, `**Modell:**` und `**Effort:**` sind optional, und
+`references/task-patterns.md` beschreibt Modulschnitt und Hotspot-Zeile. Ein Skript hat
+work-plan weiter nicht; den Lint stellt subagent-dev.
+
+### Evals
+
+Die Läufe mit `run_evals.py` (mit Skill und mit `--without-skill`) sind **nicht gefahren**: Das 7-Tage-Limit stand beim Bau bei 85 %, und `run_evals.py` wählt nur ganze Skills, nicht einzelne Evals. Gemessen ist der mechanische Teil: Die Repo-Tests bauen je Eval den Workspace der Fixture mit `evalkit.workspace.prepare`, rufen die Skripte so auf, wie der Prompt es verlangt, und prüfen die Assertions aus `evals.json` gegen die echte Ausgabe, je mit einer Gegenprobe, an der die Assertions scheitern müssen. Bei work-plan heißt mechanisch: Die Muster der Evals greifen an Plänen nach dem
+Template, und diese Pläne sind lint-sauber; einen Plan aus einem Lauf gibt es nicht.
+
+| Eval | Klasse | Fixture | Muster am Template-Plan | Gegenprobe | mit Skill | ohne Skill |
+|---|---|---|---|---|---|---|
+| `plan-carries-constraints-and-names` | contract | wp-spec | greifen | `schema: 1` in der Kopfzeile | nicht gefahren | nicht gefahren |
+| `plan-with-new-modules-has-modulschnitt` | behavior | wp-modules | greifen mit Abschnitt Modulschnitt | Plan ohne den Abschnitt | nicht gefahren | nicht gefahren |
+| `anti-ceremony-single-file-plan-has-no-modulschnitt` | contract | wp-single | greifen ohne den Abschnitt | Plan mit dem Abschnitt | nicht gefahren | nicht gefahren |
+
+Test: `python -m pytest tests/test_work_plan_evals.py -q` (10 bestanden). `evals_due` ist für
+work-plan wahr, weil der Contract sich geändert hat; die vier alten Evals sind seit dem
+Schema 2 ebenfalls nicht gefahren.
+
+### Repo-Tests gegen `main` (E8)
+
+Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-triage`:
+
+- `python -m pytest tests/test_deep_review_kit.py tests/test_deep_review_parts.py -q`: 20 rot,
+  353 grün. Die roten sind die zwanzig aus `test_deep_review_kit.py`, die auch auf `main`
+  rot sind (dieselben Testnamen wie im Lauf vor der Änderung); keiner davon ist ein Test von Spec 30.
+- `python -m pytest tests --ignore=tests/test_deep_review_kit.py -q`: 96 rot, 2013 grün, 1
+  übersprungen (Stand nach den Evals, vor den Doku-Commits). Dieselben 96 Tests sind auf dem
+  Commit vor den Evals (`4147a57`) rot: nachgemessen in einem Hilfs-Worktree mit genau diesen
+  96 Test-IDs. Darunter `test_final_b_f6_directory_check_against_repo_root` (Symlink-Recht).
+- Über die sechs Dateien aus E8 sind damit 21 Tests rot, wie auf `main` (9203f87, laut Spec).
+  Der Vergleich gegen `main` selbst ist nicht neu gemessen; die Zahl dort stammt aus der Spec.
+
 ## Was nicht gemessen wurde
 
+- **Spec 30: kein Eval-Lauf mit Agent.** Die drei neuen und die vier alten Evals sind seit dem Schema 2 weder mit noch ohne Skill gefahren (Limit), obwohl `evals_due` wahr ist. Gemessen ist nur, dass die Muster an Plänen nach dem Template greifen.
+- **Spec 30: die Schwelle des Modulschnitts.** Zwei neue Code-Dateien sind eine Festlegung; gemessen ist kein Auftrag an der Grenze. Trigger und Routing sind nicht gemessen; die Description ist unverändert.
 - **Ein Lauf mit Lint.** Im Eval-Workspace fehlt subagent-dev; ob Claude Lint-Befunde
   behebt statt umformuliert, misst kein Eval. `${CLAUDE_SKILL_DIR}` im Plugin-Cache ist
   nur für die lokale Installation nachgemessen (Spec 23, Constraints).

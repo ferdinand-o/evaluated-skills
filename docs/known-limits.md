@@ -1383,6 +1383,60 @@ hat ein falsches Ergebnis geliefert; sie kosten Aufmerksamkeit, nicht Korrekthei
   `interfaces_unknown` und bekommt weder M1 noch C1. Umgang: das Artefakt als
   `token:<name>` in `Produces:` und `Consumes:` führen.
 
+## subagent-dev — Regelblock, Name und Effort, Triage (Spec 30, 2026-12-06)
+
+Spec 30 macht subagent-dev zum Abnehmer von code-standards: `generate` schreibt den Regelblock
+in die Task-Datei, `gate.json` trägt Name und Effort, ein Hook vergleicht den Dispatch damit,
+`fix-task` ordnet jeden Fund in eine Klasse ein. Je Grenze: was passiert, wann sie beißt, was
+man stattdessen tut.
+
+- **Ob der Regelblock Fix-Runden senkt, ist nicht gemessen.** Die Evals prüfen, dass der Block
+  in der Task-Datei steht, nicht, dass ein Subagent danach weniger Regelverstöße baut. Beißt,
+  wenn jemand die Kosten des Blocks (je Code-Task rund zwanzig Regelzeilen) mit einer Wirkung
+  begründet. Umgang: ein Bauabschnitt mit und einer ohne Block, gezählt an den Funden der
+  Prüfpunkte (Spec 30, Next steps Punkt 3).
+- **Wie viele Funde je Klasse anfallen, ist nicht gezählt.** Die Fixture `tr-classes` hat
+  sieben Funde von Hand; aus einem echten Lauf liegt keine Verteilung vor. Beißt, wenn fast
+  alles unter „nur Hinweis“ oder „vorlegen“ fällt: Dann behebt die Fix-Runde wenig, und der
+  Nutzer bekommt viele Fragen. Umgang: `counts` in `triage.json` über mehrere Prüfpunkte lesen.
+- **Ein Fehler mit Urteil `unklar` wird „nur Hinweis“.** Stufe C schlägt bei einem Fund mit
+  `kind` jede spätere Regel (Regel 7). Beißt bei einem echten Fehler, den der Prüfer nicht
+  bestätigen konnte: Er geht nicht in den Fix. Umgang: `--accept <n>` nach Rückfrage beim Nutzer.
+- **Funde ohne `kind` gehen an den Nutzer (Regel 11), nicht in „nur Hinweis“.** Die Spec nennt
+  dafür „Regel 10“; gebaut ist „vorlegen“, weil Regel 7 sie sonst mit Stufe C still
+  aussortierte (`references/triage.md`). Beißt bei der Liste von `/code-review`, bei
+  `verdicts.jsonl` und bei Funden, die `--since` aus einem Lauf vor Spec 30 übernimmt: Ohne
+  `--accept` entsteht dort keine Fix-Task.
+- **Stufe A vergibt noch kein Skript.** deep-review führt nichts aus; „Fehler mit ausgeführtem
+  Beleg“ (Regel 9) entsteht erst, wenn test-first das Rot einordnet. Bis dahin ist jeder
+  bestätigte Fehler „Beleg zuerst“: ein Versuch für einen roten Test, sonst vorlegen.
+- **Der Fingerabdruck ist grob und oft leer.** Er ist `<kind>|<file>|<symbol>` und außerhalb von
+  Python, Delphi und TypeScript `null`. Beißt bei Regel 4: Ein abgelehnter Fund in Rust oder Go
+  kommt im nächsten Lauf mit neuer `id` wieder, ohne den Hinweis auf die Ablehnung. Umgang: die
+  Befundliste `.skills/subagent-dev/findings.jsonl` selbst lesen.
+- **Der Hook ist unter Windows nicht im Betrieb gemessen.** Die Repo-Tests rufen
+  `dispatch_guard.py` mit Hook-JSON auf stdin auf; ob Claude Code ihn unter Windows so startet,
+  wie die Vorlage ihn einträgt, hat kein Lauf gezeigt. Der Eval-Harness installiert keine Hooks,
+  deshalb gibt es dazu auch keine Eval.
+- **Ob `tool_input` `model` und `effort` enthält, wenn der Aufrufer sie weglässt, ist offen.**
+  Die Doku beschreibt es nicht. Der Hook wertet ein fehlendes `model` als Abweichung; den
+  Effort vergleicht er nur, wenn `gate.json` einen nennt (Abweichung von der Tabelle in Teil C
+  der Spec, Grund in `references/dispatch-hook.md`). Beißt, wenn ein Plan keinen Effort nennt:
+  Dann prüft niemand, mit welchem Effort der Agent lief.
+- **Ohne Shell (claude.ai) gibt es weder `generate` noch Hook.** Regelblock, Name und Effort
+  sind dort Selbstauskunft (G1). Umgang: die Regeln mit code-standards von Hand in den Auftrag
+  nehmen und in der Übergabe „Code-Regeln ungeprüft“ sagen.
+- **Der Regelblock hängt am Nachbarordner.** `generate` findet code-standards nur als
+  Geschwister von `subagent-dev` (`<skill>/../code-standards/`). Liegt nur subagent-dev im
+  Workspace, steht in jeder Code-Task „ungeprüft — code-standards fehlt“ und in `gate.json`
+  `"rules": "missing"` (Eval `missing-code-standards-says-unchecked`). Ein Ordner in der
+  Allowlist (`tests/`) zählt als Code und bekommt nur die Regeln ohne Sprache (`partial`).
+- **Test-first wurde beim Bau nicht durchgehend eingehalten.** Bei `triage.py`, `quality_due`
+  und den Teil-Paketen entstanden Code und Tests zusammen; das Rot wurde nicht gesehen. Die
+  Tests laufen grün, belegen aber nicht, dass sie ohne den Code rot wären.
+- **`lint --skill <name>` meldet für Spec 30 Befunde.** Die Eval-Tabelle der Spec nennt nur die
+  elf neuen Evals; die alten IDs der drei Skills fehlen dort. Der Lint ohne `--skill` ist sauber.
+
 ## architecture-map
 
 Nach der ersten Review-Runde (3 Defekte, 3 Lücken, 2 Anmerkungen behoben — siehe
@@ -2112,6 +2166,26 @@ wo es beißt:
   `PROJECT_SKILLS` von `scripts/sync_skills.py` und lädt in diesem Repo nur, wenn
   jemand `evaluated-dev` einschaltet.
 
+## work-plan — Schema 2, Modulschnitt und Hotspot (Spec 30, 2026-12-06)
+
+- **Die Schwelle des Modulschnitts ist eine Festlegung ohne Messung.** Ab zwei neuen
+  Code-Dateien verlangt der Lint den Abschnitt (`MODULE_CUT_MIN_NEW_FILES`), ab drei Tasks an
+  einer Datei einen Schnitt oder eine Hotspot-Zeile (`HOTSPOT_MIN_TASKS`). Beißt bei zwei
+  kleinen Hilfsdateien: Der Plan bekommt eine Tabelle, die niemand braucht. Gemessen ist nur
+  der Fall darunter (Eval `anti-ceremony-single-file-plan-has-no-modulschnitt`).
+- **Den Modulschnitt schreibt das Modell, kein Skript.** Die Eval
+  `plan-with-new-modules-has-modulschnitt` ist deshalb `behavior`; ob Zuständigkeit und
+  Verbotenes zum Code passen, prüft niemand. Der Lint prüft nur, dass beide Zellen gefüllt sind
+  und jede geschriebene Code-Datei zu einem Modul gehört.
+- **Im Eval-Workspace fehlt der Lint.** Dort liegt nur work-plan; die Muster der drei Evals
+  stammen aus dem Template. Ob ein Plan im Schema 2 lint-sauber ist, zeigen nur die Repo-Tests
+  (`tests/test_work_plan_evals.py`) an Plänen nach dem Template, nicht an Plänen eines Laufs.
+- **Der Effort bleibt ohne Zeile im Plan leer.** Das Skript rechnet keinen aus, weil es dafür
+  keine Messung gibt. Beißt, wenn der Dispatch dann den Effort der Sitzung erbt.
+- **Pläne im Schema 1 linten wie bisher.** Die neuen Pflichten gelten nur ab `schema: 2`; ein
+  alter Plan ohne Global Constraints oder mit einem Hotspot bleibt ohne Befund. impl-plan
+  bleibt im Schema 1 und bekommt Regelblock, Name und Effort trotzdem aus `generate`.
+
 ## test-first
 
 Gebaut nach Spec 24 (2026-10-13). Tier 1: `tdd_log.py` führt den Testbefehl aus und
@@ -2801,6 +2875,39 @@ Je Grenze: was passiert, warum nicht behoben, was man stattdessen tut.
   (`K=…; python $K …`) und `mkdir`/`mv` im Laufordner bekamen in `run.sh` keine Freigabe; die
   Befehle des SKILL.md (einzeln, mit vollem Pfad) liefen. Umgang: die Befehle so aufrufen, wie
   SKILL.md sie zeigt.
+
+### deep-review — Fund-Felder und Teilprüfungen (Spec 30, 2026-12-06)
+
+- **Ob Teilprüfungen mehr finden als ein Prüfer mit Kriterienliste, ist nicht gemessen.** Die
+  Evals prüfen die Zuordnung (`plan.json`) und dass ein Fund seine Regel-ID trägt, nicht die
+  Trefferquote. Beißt, wenn ein Qualitätslauf drei Reviews kostet, wo einer gereicht hätte.
+- **Ob die alten Evals mit den Pflichtfeldern instabiler werden, ist nicht gemessen.** `record`
+  weist seit Spec 30 Funde ohne `kind` oder `spec_gap` ab; ein Reviewer, der sie weglässt,
+  braucht einen zweiten Anlauf. Messbar nur durch Eval-Läufe; die stehen im Report unter „Was
+  nicht gemessen wurde“, solange sie nicht gefahren sind.
+- **Die Bedingungen der Teile lesen Zeilen, keinen Syntaxbaum.** `kopplung` läuft, wenn eine
+  geänderte Zeile wie ein Import aussieht, `duplizierung`, wenn der Diff den Kopf einer
+  Definition hinzufügt. Beißt bei einer Zeile in einem Docstring, die mit `import` oder `use `
+  beginnt (falscher Lauf), und bei Sprachen, deren Definitionen `DEFINITION_RE` nicht kennt
+  (kein Lauf). Für Rust ist die Bedingung `duplizierung` nicht nachgesehen.
+- **Die Zuordnung der Regel-Präfixe zu den Teilen ist ein erster Schnitt.** `struktur` bekommt
+  MOD, ABS und FNC, `kopplung` MOD und STA, `duplizierung` DUP. Eine Regel außerhalb des
+  Auftrags nimmt `record` nicht an; ein Reviewer, der im Teil `duplizierung` einen Verstoß
+  gegen ERR-01 sieht, kann ihn dort nicht melden.
+- **`--since` gilt nicht mit Teil-Paketen.** Teil-Pakete laufen im Pfad-Modus; `plan` bricht
+  mit „--since gilt nicht mit Teilprüfungen“ ab. Eine Nachprüfung des Qualitätslaufs ist ein
+  neuer Lauf über den ganzen Bereich.
+- **„keine Teilprüfung fällig“ hat keine Eval.** Der Fall legt keinen Lauf an und schreibt
+  keine Datei, an der eine Assertion greifen könnte; ihn prüfen die Repo-Tests.
+- **Ohne code-standards läuft der Fokus `quality` wie vor Spec 30.** Ein Auftrag in
+  Diff-Paketen, ohne Regel-IDs und ohne Messwerte; Plan und Bericht sagen „ohne Regel-IDs —
+  code-standards fehlt“ (im Bericht in der Zeile Hinweise).
+- **Messwerte gibt es nur am Ziel mit sauberem Arbeitsbaum.** Weicht der Arbeitsbaum vom Ziel
+  des Bereichs ab, steht im Plan „Messwerte nicht erhoben“, und der Teil `struktur` läuft nur
+  noch über eine neue Quelldatei.
+- **`fingerprint` ist außerhalb von Python, Delphi und TypeScript `null`,** und Stufe A vergibt
+  `merge` nie: ohne Prüfer ist jeder Fund Stufe C, mit `--verify` und Urteil `bestätigt` Stufe B.
+  Die Folgen für die Triage stehen im Abschnitt von subagent-dev.
 
 ## reddit-research
 

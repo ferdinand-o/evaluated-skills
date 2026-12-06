@@ -18,6 +18,10 @@ sagt dann „Vertragsprüfung abgeschaltet".
 
 Bei `fail` oder `unverified` läuft keine Vertragsprüfung; dann gilt zuerst der Fix-Pfad.
 
+Der Dispatch der Vertragsprüfung trägt `description` `Vertrag-T<N>`. An diesem Namen
+erkennt der Dispatch-Hook (`references/dispatch-hook.md`), dass der Aufruf die Task-Datei
+nur liest und mit Haiku laufen darf; unter dem Namen der Task selbst würde er gesperrt.
+
 ## Auftrag (wörtlich an den Agenten, Modell `haiku`)
 
 > Du prüfst den Vertrag von Task `<N>`, nicht die Qualität des Codes. Lies die Task-Datei,

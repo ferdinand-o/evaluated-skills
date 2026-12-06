@@ -40,6 +40,9 @@ Den Plan zeigen ist G1 — diese Datei verlangt es. Der Lint ist G2 — ein Skri
    Konfig-Task mit drei Steps. Teile nur, wo ein Reviewer die eine Task ablehnen und die
    Nachbar-Task annehmen könnte. Bei einer feature-spec-Quelle zitiert jeder Titel eines
    Akzeptanzkriteriums (`### …` unter `## Akzeptanzkriterien`) wörtlich in einem Task.
+   Davor steht `## Global Constraints` (Konventionen des Repos, Abweichungen mit Grund).
+   Legt der Plan zwei Code-Dateien an, folgt `## Modulschnitt`; eine Code-Datei in drei
+   Tasks bekommt dort eine Zeile oder `- Hotspot:` mit Grund. Jede Task trägt `**Name:**`.
 5. **Verifikations-Task als letzter Task**, Titel wörtlich `Verifikation`: `- Test:` mit
    der Datei, die den Befehl definiert; `Consumes:` gleich allen `Produces:` der
    Code-Tasks; `Produces: (nichts Neues)`; ein Step führt den Befehl aus und nennt
@@ -51,7 +54,8 @@ Den Plan zeigen ist G1 — diese Datei verlangt es. Der Lint ist G2 — ein Skri
    ```bash
    python "${CLAUDE_SKILL_DIR}/../subagent-dev/scripts/plan_to_tasks.py" lint docs/plans/<datei>.md
    ```
-   Befunde beheben, nicht umformulieren.
+   Befunde beheben, nicht umformulieren. Der Lint meldet auch fehlende Global Constraints,
+   einen fehlenden oder unvollständigen Modulschnitt, Hotspots und doppelte Namen.
 7. **Zeigen und übergeben:** Pfad, Tasks in einer Zeile je Task, Verifikationsbefehl. Dann
    „Plan liegt unter …, Lint sauber, weiter mit subagent-dev".
 
@@ -67,9 +71,12 @@ nicht verfügbar." Nie stillschweigend als fertig melden.
   einer `- Annahme:`-Zeile.
 - **Verifikation zuletzt.** Der letzte Task heißt `Verifikation`, nennt den Befehl oder
   „keine — ungeprüft" und ist lint-fähig.
-- **Lesbar für subagent-dev.** Kopfzeile `<!-- skill: work-plan | schema: 1 | … -->` als
+- **Lesbar für subagent-dev.** Kopfzeile `<!-- skill: work-plan | schema: 2 | … -->` als
   erste Zeile, Task-Blöcke, Interfaces mit `fn:`, `token:`, `file:` oder nackten
   Bezeichnern; `lint` sauber, oder die Übergabe sagt „ungeprüft".
+- **Der Plan nennt, wem eine Datei gehört.** Global Constraints immer; Modulschnitt ab
+  zwei neuen Code-Dateien; ein Hotspot mit Schnitt oder Grund; je Task ein Name. Ein Plan
+  mit einer neuen Code-Datei und ohne Hotspot bekommt keinen Modulschnitt.
 - **Frontmatter:** nur `name`/`description`. **Tier 1 ohne eigenes Skript** — der Lint
   gehört subagent-dev; jede Format-Erweiterung wird dort gebaut und getestet.
 
@@ -94,5 +101,5 @@ nicht verfügbar." Nie stillschweigend als fertig melden.
 | Befund zur Architektur oder zur API, der Arbeit nach sich zieht | **architecture-map**, **rest-api-architect** | work-plan plant die Arbeit, der Befund bleibt dort |
 | der Rot-Grün-Zyklus innerhalb eines Code-Tasks | test-first | work-plan nennt den Zyklus nur als Steps |
 | Plan im Gespräch ohne Datei | eingebauter Plan-Modus | work-plan — die Datei ist für subagent-dev |
-| Code-Regeln und Zählprüfung (Klassengröße, Docstrings, Kommentare) | **code-standards** | work-plan — ein Plan nennt Regeln höchstens als Global Constraints |
+| Code-Regeln und Zählprüfung (Klassengröße, Docstrings, Kommentare) | **code-standards** | work-plan — der Plan nennt Konventionen des Repos; die Code-Regeln schreibt subagent-dev je Task in die Task-Datei |
 | eigene Frage während der Arbeit, außerhalb eines Plans | **decide** | work-plan — Annahmen eines Plans stehen hier in `- Annahme:`-Zeilen |

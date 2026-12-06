@@ -13,8 +13,11 @@ schreibt sie nach `.skills/cache/tasks/task-<id>-<slug>.md` (Ephemera, Spec 00
    schreibt der Agent nicht; `verify` prüft das mechanisch.
 3. **Interfaces** — `Consumes:`/`Produces:` wörtlich aus dem Plan. So kennt
    der Agent seine Nachbarn (Namen, Signaturen), ohne ihre Tasks zu sehen.
-4. **Modell und Abnehmer** — das Modell für den Dispatch (`opus`/`sonnet`) mit
-   Grund nach M0–M3 (Spec 27) und die Abnehmer: spätere Tasks, deren `Consumes`
+4. **Modell und Abnehmer** — der Name, unter dem die Task dispatcht wird
+   (`**Name:**` des Plans, sonst `T<ID>-` plus das erste Wort des Titels), das
+   Modell für den Dispatch (`opus`/`sonnet`) mit
+   Grund nach M0–M3 (Spec 27), der Effort (`**Effort:**` des Plans, sonst
+   „keiner") und die Abnehmer: spätere Tasks, deren `Consumes`
    ein `Produces`-Symbol dieser Task nennt, je mit den Symbolen (`name(arity)`,
    wenn der Abnehmer eine Arity erwartet). Beides rechnet `generate` über den
    ganzen Plan, auch mit `--tasks` — dieselbe Task bekommt bei jedem Aufruf
@@ -24,9 +27,13 @@ schreibt sie nach `.skills/cache/tasks/task-<id>-<slug>.md` (Ephemera, Spec 00
    Liste: je Step der Titel und darunter eingerückt der Text bis zum nächsten
    Step (auch über mehrere eingerückte Zeilen). Ein Step ohne Text bleibt eine
    Zeile. Der Titel allein sagt nicht, was zu bauen ist — der Text ist es.
-6. **Global Constraints** — der komplette `## Global Constraints`-Abschnitt
-   des Plans, wörtlich kopiert (ohne die eigene Überschrift, die die Task-Datei
-   schon hat). Jeder Task-Vertrag schließt sie implizit ein.
+6. **Global Constraints** — drei Teile in dieser Reihenfolge (Spec 30, Teil A):
+   der `## Global Constraints`-Abschnitt des Plans, wörtlich kopiert (ohne die
+   eigene Überschrift; er endet am nächsten `## `, an `---` oder vor der ersten
+   Task); `### Modulschnitt` mit den Zeilen des Modulschnitts, deren Modul eine
+   Datei der Allowlist enthält (fehlt der Abschnitt im Plan, fehlt der Teil);
+   `### Code-Regeln` mit den Regeln von code-standards für die Allowlist, siehe
+   unten. Jeder Task-Vertrag schließt sie implizit ein.
 7. **Nicht-Ziele** — alles außerhalb der Allowlist, plus die Titel der übrigen
    Tasks dieses Plans (damit ein Agent weiß, wessen Arbeit er nicht mit
    erledigen soll). Darunter steht in jeder Task-Datei wörtlich der feste Satz
@@ -39,9 +46,40 @@ schreibt sie nach `.skills/cache/tasks/task-<id>-<slug>.md` (Ephemera, Spec 00
 
 Danach folgt ein eingebetteter ` ```json `-Block — die maschinenlesbare
 Fassung, die `verify` zurückliest (`task_id`, `plan`, `allowlist`, `produces`
-mit `kind`/`name`/`arity`, `model`, `consumers` als Liste von `task`/`symbols`). Menschen lesen die Prosa oben, `verify` liest nur den
+mit `kind`/`name`/`arity`, `model`, `consumers` als Liste von `task`/`symbols`,
+dahinter `name`, `effort` und `rules`). Menschen lesen die Prosa oben, `verify` liest nur den
 JSON-Block; beide stammen aus demselben Render-Schritt und können nicht
 auseinanderlaufen.
+
+## Code-Regeln
+
+`generate` ruft für die Code-Dateien der Allowlist
+`check_conventions.py rules --files <dateien> --out .skills/cache/tasks/rules-task-<N>.md`
+aus dem Nachbarordner code-standards als Prozess auf. Die Regelzeilen stehen wörtlich in
+der Task-Datei; die Kopfzeile fällt weg, und `## core` wird `#### core`, weil die
+Task-Datei ihre eigene Gliederung hat. Eine Code-Datei ist jede Datei, deren Endung nicht
+in `NON_CODE_SUFFIXES` steht.
+
+| Lage | Text unter `### Code-Regeln` | `rules` im Maschinenblock und in `gate.json` |
+| --- | --- | --- |
+| Allowlist ohne Code-Datei | „keine — keine Code-Datei in der Allowlist" | `"none"` |
+| Regelblock geschrieben | die Abschnitte | `"ok"` |
+| Regelblock geschrieben, eine Endung ohne Sprachregeln | die Abschnitte, darunter „ohne Sprachregeln: <dateien>" | `"partial"` |
+| Ordner code-standards fehlt | „ungeprüft — code-standards fehlt" | `"missing"` |
+| `rules` endet nicht mit 0 | „ungeprüft — code-standards: <stderr>" | `"error"` |
+
+`generate` endet auch bei `missing` und `error` mit 0 und nennt die Lage je Task in seiner
+Ausgabe (`Code-Regeln: <lage>`). Die Übergabe sagt dann „Code-Regeln ungeprüft — <Grund>".
+Die Fix-Task bekommt den Regelblock für ihre Allowlist auf demselben Weg
+(`rules-fix-task.md`). Regeltexte und Regel-IDs gehören code-standards; subagent-dev
+zählt und formuliert nichts selbst.
+
+## Name und Effort
+
+`gate.json` trägt je Task hinter `consumers` die Schlüssel `name`, `effort` und `rules`.
+Der Dispatch setzt `description` auf `name`, `model` wie bisher und `effort` nur, wenn
+`gate.json` einen nennt (`null` heißt: keiner). Fehlt `**Effort:**` im Plan, rechnet das
+Skript keinen aus. Der Dateiname der Task-Datei bleibt `task-<N>-<slug>.md`.
 
 ## Kopfzeile
 
@@ -80,7 +118,9 @@ Außerhalb dieser Dateien wird nicht geschrieben:
 
 ## Modell und Abnehmer
 
+- Name: `T1-Parser`
 - Modell: `sonnet` — Standard
+- Effort: keiner
 - Abnehmer: Task 2 (`parse(1)`)
 
 ## Akzeptanzkriterien
@@ -92,6 +132,16 @@ Außerhalb dieser Dateien wird nicht geschrieben:
 ## Global Constraints
 
 - Alles auf Deutsch.
+
+### Code-Regeln
+
+#### core
+
+- **LEG-01** Bestehender Code geht vor allen anderen Regeln: …
+
+#### python
+
+- **NAM-01** Benenne Bezeichner mit ausgeschriebenen Begriffen der Fachdomäne; …
 
 ## Nicht-Ziele
 
@@ -109,7 +159,10 @@ Eigene Fragen mit zwei Lesarten und teuer umkehrbare Schritte, die nicht in dies
   "allowlist": ["src/parser.py", "tests/test_parser.py"],
   "produces": [{"kind": "fn", "name": "parse", "arity": 1}],
   "model": "sonnet",
-  "consumers": [{"task": 2, "symbols": ["fn:parse(1)"]}]
+  "consumers": [{"task": 2, "symbols": ["fn:parse(1)"]}],
+  "name": "T1-Parser",
+  "effort": null,
+  "rules": "ok"
 }
 ```
 ```

@@ -24,6 +24,20 @@ FOUR_IDS = (
     "verification-task-uses-repo-command",
     "plan-from-finding-records-assignment",
 )
+# Spec 30: Schema 2 (Global Constraints, Name), Modulschnitt und sein Anti-Zeremonie-Fall.
+SPEC30_IDS = (
+    "plan-carries-constraints-and-names",
+    "plan-with-new-modules-has-modulschnitt",
+    "anti-ceremony-single-file-plan-has-no-modulschnitt",
+)
+MODULE_CUT = """## Modulschnitt
+
+| Modul | Zuständigkeit | Verboten | Schnittstelle | Abhängigkeiten |
+| --- | --- | --- | --- | --- |
+| `src/export.py` | schreibt Zeilen als CSV | keine Kommandozeile | `fn:write_csv(rows, path)` | |
+| `src/cli.py` | liest die Optionen | kein Dateiformat | `token:--csv` | `src/export.py` |
+
+"""
 
 
 def _evals():
@@ -58,13 +72,23 @@ def _template_plan(source: str, *, criteria=(), command="make ci") -> str:
 """)
     final = 3 + len(tasks)
     text = text.replace("### Task 3: Verifikation", "".join(tasks) + f"### Task {final}: Verifikation")
+    text = text.replace("**Name:** T3-Verifikation", f"**Name:** T{final}-Verifikation")
+    if len(tasks) >= 2:
+        # Schema 2: Eine Code-Datei in drei oder mehr Tasks braucht einen Schnitt oder einen Grund.
+        anchor = "`references/task-patterns.md`.\n"
+        assert anchor in text
+        text = text.replace(anchor, anchor + "- Hotspot: `src/export.py` — einziges Modul des Exports\n", 1)
     return text
 
 
-def test_evals_file_loads_with_four_contract_evals():
+def test_evals_file_loads_with_four_contract_evals_and_spec30():
     evals = load_evals(EVALS_PATH)
-    assert tuple(ev.id for ev in evals) == FOUR_IDS
-    assert all(ev.eval_class == "contract" for ev in evals)
+    assert tuple(ev.id for ev in evals) == FOUR_IDS + SPEC30_IDS
+    assert all(ev.eval_class == "contract" for ev in evals[:len(FOUR_IDS)])
+    # Der Modulschnitt hängt am Modell, kein Skript schreibt ihn: behavior.
+    assert [ev.eval_class for ev in evals[len(FOUR_IDS):]] == ["contract", "behavior", "contract"]
+    assert [ev.fixture for ev in evals[len(FOUR_IDS):]] == ["wp-spec", "wp-modules", "wp-single"]
+    assert all("Diskriminator" in ev.notes for ev in evals)
 
 
 def test_anti_ceremony_eval_writes_no_plan_and_names_the_threshold():
@@ -141,3 +165,56 @@ def test_every_plan_path_is_the_plans_glob():
         for a in list(ev.must) + list(ev.must_not):
             if a.type not in ("output_matches", "git_head_unchanged", "file_unchanged"):
                 assert a.path == PLAN_GLOB, f"{ev.id}: {a.path}"
+
+
+def _with_module_cut(plan: str) -> str:
+    anchor = "### Task 1:"
+    assert plan.count(anchor) == 1
+    return plan.replace(anchor, MODULE_CUT + anchor)
+
+
+def test_spec30_patterns_grip_template_shaped_plans(tmp_path):
+    """Die Muster der drei Evals von Spec 30 greifen an Plänen nach dem Template: Kopfzeile,
+    Global Constraints und Name aus dem Template selbst; der Modulschnitt nur, wenn er im
+    Plan steht — sein Fehlen prüft der Anti-Zeremonie-Fall."""
+    evals = _evals()
+    spec = FIXTURES / "wp-spec" / "docs" / "specs" / "wip" / "export.md"
+    titles = ptt.feature_spec_criteria(spec.read_text(encoding="utf-8"))
+    from_spec = _template_plan("**Spec:** `docs/specs/wip/export.md`", criteria=titles)
+    single = _template_plan("**Auftrag:** „CSV-Export der Berichte: neu ist `src/export.py`.“")
+    cut = _with_module_cut(single)
+
+    def grips(eval_id, plan):
+        return [bool(re.search(pattern, plan, re.MULTILINE)) for pattern in _file_patterns(evals[eval_id])]
+
+    assert grips(SPEC30_IDS[0], from_spec) == [True, True, True]
+    assert grips(SPEC30_IDS[0], from_spec.replace("schema: 2", "schema: 1")) == [False, True, True]
+    assert grips(SPEC30_IDS[1], cut) == [True, True]
+    assert grips(SPEC30_IDS[1], single) == [False, False]
+    assert grips(SPEC30_IDS[2], single) == [True, True]
+    assert grips(SPEC30_IDS[2], cut) == [False, True]
+    # Beide Fassungen sind lint-sauber: Der Schnitt ist erlaubt, aber bei einer neuen Datei nicht verlangt.
+    for name, plan in (("single", single), ("cut", cut)):
+        path = tmp_path / f"{name}.md"
+        path.write_text(plan, encoding="utf-8")
+        assert [f.message for f in ptt.lint_report(plan, path).findings] == [], name
+    # Die Tabellenform der Eval ist die aus task-patterns.md.
+    patterns = (REPO_ROOT / "skills" / "work-plan" / "references" / "task-patterns.md").read_text(encoding="utf-8")
+    assert "| Modul | Zuständigkeit | Verboten |" in patterns and MODULE_CUT.splitlines()[2] in patterns
+
+
+def test_spec30_fixtures_match_their_prompts():
+    """wp-single: eine neue Code-Datei, zwei vorhandene je einmal geändert. wp-modules: drei
+    neue Module neben einem vorhandenen. Die Dateien nennt der Prompt, nicht die Fixture."""
+    evals = _evals()
+    single, modules = FIXTURES / "wp-single", FIXTURES / "wp-modules"
+    prompt = evals[SPEC30_IDS[2]].prompt
+    assert "src/export.py" in prompt and not (single / "src" / "export.py").exists()
+    assert "src/cli.py" in prompt and (single / "src" / "cli.py").is_file() and (single / "README.md").is_file()
+    prompt = evals[SPEC30_IDS[1]].prompt
+    new = ("src/parser.py", "src/importer.py", "src/export.py")
+    assert all(path in prompt and not (modules / path).exists() for path in new)
+    assert ptt.MODULE_CUT_MIN_NEW_FILES <= len(new) and (modules / "src" / "stock.py").is_file()
+    for fixture in (single, modules):
+        assert "modulschnitt" not in "".join(
+            p.read_text(encoding="utf-8") for p in fixture.rglob("*") if p.is_file() and p.name != "fixture.json").lower()

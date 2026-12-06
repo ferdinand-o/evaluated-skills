@@ -394,3 +394,22 @@ def test_main_accepts_permissions_flag(tmp_path):
     cli = make_stream_cli(tmp_path, ["s"])
     args = ["--evals-dir", str(_evals_dir(tmp_path)), "--skills-dir", str(tmp_path / "skills"), "--cli", cli]
     assert main(args + ["--permissions", "allowed-tools"]) == 0
+
+
+@pytest.mark.parametrize("without_skill", [False, True])
+def test_run_one_passes_the_skills_root_for_neighbors(tmp_path, monkeypatch, without_skill):
+    """`neighbors` in fixture.json braucht den Ordner skills/ auch im Lauf ohne Skill,
+    in dem prepare() kein skill_dir bekommt (Spec 30)."""
+    seen = {}
+
+    def spy(dest, skill_dir, fixture_dir, **kwargs):
+        seen.update(kwargs, skill_dir=skill_dir)
+        raise runner_module.WorkspaceError("genug gesehen")
+
+    monkeypatch.setattr(runner_module, "prepare", spy)
+    skill_dir = tmp_path / "skills" / "handoff"
+    run_one(_file_eval(), skill_dir=skill_dir, fixtures_dir=tmp_path / "fixtures", cli="unbenutzt",
+            timeout=10, keep=False, without_skill=without_skill)
+    assert seen["skills_root"] == tmp_path / "skills"
+    assert seen["tested"] == "handoff"
+    assert (seen["skill_dir"] is None) == without_skill

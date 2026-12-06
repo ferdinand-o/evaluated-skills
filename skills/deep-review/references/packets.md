@@ -340,6 +340,23 @@ solange der Text des Funds gleich bleibt, und nur für das geltende Urteil des f
 `merge` und `audit` zählen übernommene Funde wie eigene. Ein unlesbarer oder fehlender
 früherer Plan bricht den Folgelauf ab, auch wenn er wegen Fokus oder Profil übergangen würde.
 
+## Teil-Pakete im Fokus `quality`
+
+`plan --focus quality` rechnet je Teilprüfung eine Bedingung am Diff
+([parts.md](parts.md)). Läuft mindestens ein Teil, ist der Plan ein Pfad-Modus-Plan über die
+geänderten Quelldateien am Ziel:
+
+- `parts` nennt je Teil `name`, `runs` und `reason`; `quality_range` den Bereich, den der
+  Aufruf nannte; `metrics` „erhoben“ oder den Grund, warum nicht.
+- Je laufendem Teil stehen die Pakete des Pfads einmal im Plan, mit der ID `<teil>-p<n>`,
+  dem Feld `part` und den Regel-IDs des Auftrags unter `rules`.
+- Läuft kein Teil, sagt `plan` „keine Teilprüfung fällig“, endet mit Exit 0 und legt keinen
+  Lauf an.
+- `--since` gilt nicht mit Teil-Paketen: Ein Teil-Paket prüft den Stand am Ziel ohne frühere
+  Läufe.
+- Fehlt code-standards, bleibt der Plan ein Bereichsplan mit Diff-Paketen und trägt
+  `quality_note`.
+
 ## Vereinigen der Funde
 
 `merge --run <lauf>` legt Funde derselben Datei zusammen, ohne abzustimmen. Alle Pakete
@@ -348,6 +365,24 @@ Ein Fund eröffnet eine Gruppe. Ein späterer kommt hinein, wenn sein Anfang hö
 `MERGE_LINE_GAP` Zeilen nach dem Ende dieses ersten Funds liegt oder seine Spanne die eines
 Glieds überschneidet. 10 und 12 werden ein Fund. Aus 10, 13 und 16 werden zwei: 10 mit 13,
 dann 16. `20-22` und 25 werden einer. Funde ohne Zeile bleiben für sich.
+
+Vereinigt wird nur bei gleichem `kind` und gleicher `rule` (Spec 30): Ein Fehler und ein
+Regelverstoß an derselben Stelle bleiben zwei Funde. Im vereinigten Fund gilt `spec_gap` und
+`severe`, sobald eine Quelle es setzt, und `origin: diff`, sobald eine Quelle `diff` nennt
+oder keine eines nennt. Ein Fund aus einem Lauf vor diesen Feldern (`--since`) bekommt
+`kind: null`.
+
+Danach setzt `merge` drei Felder, die nie vom Reviewer kommen:
+
+| Feld | Wert |
+| --- | --- |
+| `id` | ULID. Je Fund-Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im Laufordner); ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat |
+| `fingerprint` | `<kind>\|<file>\|<symbol>`: die Definition, in der die Zeile liegt (Python über `ast`, Delphi und TypeScript über den letzten Kopf einer Definition). `null` ohne `kind`, ohne Zeile, außerhalb einer Definition und in anderen Sprachen |
+| `evidence_level` | `B` bei `verdict: bestätigt`, sonst `C`. Stufe A (ausgeführter Beleg) vergibt deep-review nicht, weil es nichts ausführt |
+
+Der Fingerabdruck ist grob: Ein zweiter, anderer Fehler in derselben Funktion trägt
+denselben. Er dient subagent-dev dazu, einen Fund vorzulegen, der einem abgelehnten gleicht;
+er sperrt nie.
 
 Bei einem übernommenen Fund nennt `sources[].reused_from` den Lauf, der ihn gemeldet hat
 (`run` im Plan), nicht den Lauf, aus dem der Folgelauf die Datei übernahm. So lässt sich der
@@ -358,15 +393,15 @@ geschrieben) nennen weiter den Lauf aus `file_keys`.
 ## Prüfen: `verify` und `verdict`
 
 Mit `plan --verify`, im Profil `checkpoint` ohnehin (`verify: true` im Plan), braucht jeder
-Fund ohne `evidence` ein Urteil, sonst ist der Lauf nicht vollständig. `verify` schreibt die
+Fund ein Urteil, auch einer mit `evidence`, sonst ist der Lauf nicht vollständig. `verify` schreibt die
 Aufträge auch ohne dieses Feld; nur `audit` und der Bericht verlangen die Urteile erst mit
 `verify: true`.
 
 | Schritt | Wirkung |
 | --- | --- |
-| `verify --run <lauf>` | schreibt je Fund ohne `evidence` und ohne Urteil `verify/<n>.md` (`n` = Nummer in `findings.json`) und löscht vorher die alten Aufträge (die Arbeitsordner bleiben); braucht ein `merge` zu diesem Plan; Text des Auftrags in [review-brief.md](review-brief.md#prüfer-auftrag-für-verify) |
+| `verify --run <lauf>` | schreibt je Fund ohne Urteil `verify/<n>.md` (`n` = Nummer in `findings.json`), auch für einen Fund mit `evidence`, und löscht vorher die alten Aufträge (die Arbeitsordner bleiben); braucht ein `merge` zu diesem Plan; Text des Auftrags in [review-brief.md](review-brief.md#prüfer-auftrag-für-verify) |
 | `verdict --run <lauf> <datei\|->` | nimmt `{"key", "urteil", "beleg"}` an und schreibt `verdicts/<key>.json` (mit `_meta`); `--number n` nur, wenn der Prüfer keinen `key` zurückgab: der Schlüssel kommt dann aus der Kopfzeile von `verify/<n>.md` |
-| `merge --run <lauf>` | trägt `verdict` und `verdict_evidence` in `findings.json` ein |
+| `merge --run <lauf>` | trägt `verdict` und `verdict_evidence` in `findings.json` ein und setzt danach `evidence_level` |
 
 - Der `key` ist ein Hash aus `file`, `line`, `summary` und `failure_scenario` des vereinigten
   Funds. Ändert ein späteres `merge` Text oder Zeile, ist es ein neuer Fund und offen. Das
@@ -374,8 +409,10 @@ Aufträge auch ohne dieses Feld; nur `audit` und der Bericht verlangen die Urtei
 - `widerlegt` ohne `beleg` weist `verdict` ab, ebenso ein anderes Urteil als `bestätigt`,
   `widerlegt`, `unklar`. Ein zweites Urteil ersetzt das erste (so lässt sich ein `unklar`
   nachprüfen); das ersetzte bleibt unter `history`.
-- Funde mit `evidence` gelten als belegt und bekommen keinen Auftrag. `findings.json` und der
-  Bericht behalten jeden Fund samt Urteil; `fix-task` (subagent-dev) lässt `widerlegt` weg.
+- Ein Fund mit `evidence` bekommt einen Auftrag wie jeder andere (Spec 30, ändert Spec 28):
+  Stufe B verlangt die Bestätigung im frischen Kontext, nicht den Beleg des Reviewers.
+  `findings.json` und der Bericht behalten jeden Fund samt Urteil; `fix-task` (subagent-dev)
+  ordnet `widerlegt` als „abgelehnt“ ein.
 - `audit` meldet bei `verify: true` die Nummern ohne Urteil unter `unverified`, ein Urteil in
   `findings.json`, das nicht zu `verdicts/` passt (etwa von Hand geschrieben), unter
   `forged_verdicts` und ein Urteil, das `verdicts/` inzwischen überholt hat, unter
@@ -448,7 +485,7 @@ reviewt und mit `record` angenommen.
 
 | Was | Wo |
 | --- | --- |
-| Läufe | `.skills/cache/deep-review/<lauf>/` mit `plan.json`, `counterparts.json`, `packets/`, `results/`, `findings.json`, `verify/`, `verdicts/`, `report.md`, `audit.json` |
+| Läufe | `.skills/cache/deep-review/<lauf>/` mit `plan.json`, `counterparts.json`, `packets/`, `results/`, `findings.json`, `ids.json` (Fund-Schlüssel → ULID), `metrics.json` (nur Fokus `quality` mit Messwerten), `verify/`, `verdicts/`, `report.md`, `audit.json` |
 | Hilfscommits | `refs/deep-review/<lauf>/<id>/von` und `…/bis` im Git des Repos |
 | Schutz vor `git add -A` | `.skills/cache/deep-review/.gitignore` mit dem Inhalt `*`; `plan` legt sie an, wenn sie fehlt, und nennt es in der Ausgabe. Die `.gitignore` des Repos, Arbeitsbaum, Index und HEAD bleiben unberührt |
 

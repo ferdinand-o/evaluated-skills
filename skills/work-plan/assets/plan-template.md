@@ -1,4 +1,4 @@
-<!-- skill: work-plan | schema: 1 | generated: von Hand nach work-plan/assets/plan-template.md -->
+<!-- skill: work-plan | schema: 2 | generated: von Hand nach work-plan/assets/plan-template.md -->
 
 # CSV-Export der Berichte — Plan
 
@@ -16,7 +16,22 @@ nie beide.
 - Annahme: Die Spalten folgen den Schlüsseln der ersten Zeile.
 - Annahme: Eine leere Liste ergibt eine leere Datei ohne Kopfzeile.
 
+## Global Constraints
+
+- Verbindliche Konventionen des Repos, die für jede Task gelten, mit Fundstelle: hier
+  „Fehler als Ausnahme, nie als Rückgabewert (CLAUDE.md)".
+- Abweichungen von einer Regel nur mit Grund in einer eigenen Zeile.
+- Die Code-Regeln selbst stehen nicht hier; subagent-dev schreibt sie je Task in die
+  Task-Datei. Modulschnitt und Hotspot-Zeile: `references/task-patterns.md`.
+
 ### Task 1: CSV hat Kopfzeile
+
+Die Zeilen Modell und Effort sind optional: Ohne sie wählt subagent-dev das Modell, und
+der Effort bleibt leer.
+
+**Name:** T1-CSV
+**Modell:** sonnet
+**Effort:** medium
 
 **Files:**
 - Create: `src/export.py`
@@ -35,6 +50,8 @@ nie beide.
 
 ### Task 2: CLI-Option und README
 
+**Name:** T2-CLI
+
 **Files:**
 - Modify: `src/cli.py`
 - Modify: `README.md`
@@ -49,6 +66,8 @@ nie beide.
 - [ ] **Step 3: Commit.**
 
 ### Task 3: Verifikation
+
+**Name:** T3-Verifikation
 
 **Files:**
 - Test: `CLAUDE.md`

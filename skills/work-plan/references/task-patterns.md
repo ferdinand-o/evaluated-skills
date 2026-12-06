@@ -100,6 +100,68 @@ kann das für eine Task festlegen — eine optionale Zeile direkt unter dem Task
 Nur `opus` oder `sonnet`; anderes meldet der Lint, und die Regeln greifen. Gedacht für
 das, was das Skript nicht sieht: Nebenläufigkeit, Algorithmen mit Sonderfällen.
 
+## Name und Effort
+
+Jede Task trägt an derselben Stelle einen Namen, unter dem subagent-dev sie dispatcht:
+
+```markdown
+### Task 4: Preisberechnung
+
+**Name:** T4-Preis
+**Modell:** opus
+**Effort:** high
+
+**Files:**
+```
+
+- `**Name:**` hat die Form `T<Task-ID>-<Wort>`, ein Wort aus Buchstaben und Ziffern, je
+  Plan eindeutig. Fehlt die Zeile, leitet subagent-dev den Namen aus dem ersten Wort des
+  Titels ab.
+- `**Effort:**` ist optional und einer von `low`, `medium`, `high`, `xhigh`, `max`. Ohne
+  Zeile bleibt er leer; es gibt keinen errechneten Standard.
+
+## Global Constraints
+
+Der Abschnitt `## Global Constraints` steht in jedem Plan, vor der ersten Task. Er nennt
+die verbindlichen Konventionen des Repos mit Fundstelle und jede Abweichung mit Grund.
+subagent-dev kopiert ihn in jede Task-Datei und hängt die Code-Regeln der Dateien an; der
+Plan wiederholt die Regeln nicht.
+
+## Modulschnitt
+
+Legt der Plan zwei oder mehr Code-Dateien an, die keine Tests sind, bekommt er den
+Abschnitt `## Modulschnitt` zwischen Global Constraints und der ersten Task: eine Tabelle,
+je Modul eine Zeile. Ein Modul ist eine Datei oder ein Ordner; eine Datei gehört zum Modul
+mit dem längsten passenden Pfad.
+
+```markdown
+## Modulschnitt
+
+| Modul | Zuständigkeit | Verboten | Schnittstelle | Abhängigkeiten |
+| --- | --- | --- | --- | --- |
+| `src/capacity.py` | rechnet freie Plätze je Session | kein SQL, kein Zugriff auf den Manager | `fn:free_slots(sessions)` | `src/models.py` |
+```
+
+- Zuständigkeit und Verboten sind Pflicht; Schnittstelle und Abhängigkeiten dürfen leer
+  sein.
+- Steht der Abschnitt im Plan, gehört jede Code-Datei unter `Create` oder `Modify` zu
+  einem Modul. Tests zählen nicht.
+- Ein Plan mit einer neuen Code-Datei und ohne Hotspot braucht keinen Modulschnitt.
+- **Eine neue Verantwortung bekommt eine neue Datei.** Wer eine Task „erweitere X"
+  schreibt, prüft zuerst, ob die neue Aufgabe zur Zuständigkeit von X gehört.
+
+## Hotspot
+
+Eine Code-Datei, die in drei oder mehr Tasks unter `Create` oder `Modify` steht, ist ein
+Hotspot: An ihr sammeln sich Aufgaben. Der Plan nennt sie im Modulschnitt oder begründet
+sie mit einer Zeile unter Global Constraints:
+
+```markdown
+- Hotspot: `src/manager.py` — einziger Einstieg der CLI; Task 5 teilt die Datei
+```
+
+Ohne Schnitt und ohne Grund meldet der Lint die Datei.
+
 **Abnehmer-Task beginnt mit einem Test gegen die Vorleistung.** Konsumiert eine Task ein
 `Produces`-Symbol einer früheren, ist ihr erster Step ein Test, der dieses Symbol so
 aufruft, wie die Task es braucht. subagent-dev prüft vorher nur Name und Arity; ob die

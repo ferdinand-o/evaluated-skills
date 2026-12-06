@@ -142,6 +142,11 @@ Lauf <lauf>, Paket <id>.
 
 ## Fassung 2: Fokus `quality`
 
+Seit Spec 30 ist das der Rückfall: Liegt code-standards neben deep-review, zerlegt
+`plan --focus quality` den Bereich in Teilprüfungen mit Regel-IDs, und den Auftrag je
+Teil-Paket baut `parts.py` aus [parts.md](parts.md). Fehlt code-standards, gilt dieser
+Auftrag in Diff-Paketen; Plan und Bericht sagen „ohne Regel-IDs — code-standards fehlt“.
+
 Je Paket `/code-review` mit einem anderen Auftrag. Der Block sagt „Gegenstellen nicht
 gesammelt (Fokus quality).“ Das ist richtig so; es gibt nichts zu vergleichen. `/simplify` ist
 hier nicht der Weg, weil es Änderungen schreibt, und deep-review behebt nichts.
@@ -286,7 +291,8 @@ Die Antwort ist ein JSON-Objekt `{"marke", "stufe", "findings"}`:
   es bei diesen Werkzeugen nicht und sagt das.
 - `findings`: die Liste der Funde, leer bei keinem Fund.
 
-Je Fund ein Objekt mit genau diesen Feldern, dieselben, die `review_kit.py record` annimmt:
+Je Fund ein Objekt mit diesen Feldern, dieselben, die `review_kit.py record` annimmt. `kind`
+und `spec_gap` braucht die Triage von subagent-dev; ohne sie weist `record` den Fund ab:
 
 | Feld | Inhalt |
 | --- | --- |
@@ -294,16 +300,23 @@ Je Fund ein Objekt mit genau diesen Feldern, dieselben, die `review_kit.py recor
 | `line` | eine Zahl, ein Bereich `"a-b"` oder `null`, wenn keine einzelne Zeile gemeint ist |
 | `summary` | Text, Pflicht: was falsch ist, in einem Satz |
 | `failure_scenario` | Text mit dem Ablauf, der scheitert, oder `null` |
-| `evidence` | optional: der Befehl und seine Ausgabe oder zitierte Zeilen mit `Datei:Zeile`; ein Fund mit `evidence` gilt als belegt und bekommt von `verify` keinen Prüfauftrag |
+| `evidence` | optional: der Befehl und seine Ausgabe oder zitierte Zeilen mit `Datei:Zeile`; auch ein Fund mit `evidence` bekommt von `verify` einen Prüfauftrag (Spec 30) |
+| `kind` | Pflicht: `fehler`, `regelverstoss`, `risiko`, `stil` oder `struktur`; in einem Teil-Paket setzt das Skript `struktur` |
+| `spec_gap` | Pflicht: `true`, wenn das richtige Verhalten nirgends festgelegt ist (Spec, Auftrag, Doku), sonst `false` |
+| `origin` | optional: `diff` oder `vorbestehend`; fehlt es, gilt `diff`. In einem Teil-Paket Pflicht |
+| `severe` | optional: `true` bei Sicherheit oder Datenverlust; fehlt es, gilt `false` |
+| `rule` | Regel-ID von code-standards; Pflicht bei `regelverstoss` und in einem Teil-Paket, dort eine aus dem Auftrag |
+| `value` | optional: Messwert als Zahl oder Text |
 
 ```json
 {"marke": "dr-p1-3f9a2c", "stufe": "<stufe>", "findings": [
   {"file": "billing/invoice.py", "line": 57,
    "summary": "total wird jetzt mit mode=\"floor\" gerundet; round_cents schneidet dann ab statt zu runden",
-   "failure_scenario": "Eine Position von 19,999 ergibt 19,99 statt 20,00, die Summe der Positionen weicht vom Rechnungsbetrag ab."},
+   "failure_scenario": "Eine Position von 19,999 ergibt 19,99 statt 20,00, die Summe der Positionen weicht vom Rechnungsbetrag ab.",
+   "kind": "fehler", "spec_gap": false},
   {"file": "billing/rounding.py", "line": "28-31",
    "summary": "Der Zweig für mode == \"floor\" liefert int statt Decimal (Gegenstelle zu invoice.py:57)",
-   "failure_scenario": null}
+   "failure_scenario": null, "kind": "fehler", "spec_gap": false}
 ]}
 ```
 
@@ -318,7 +331,8 @@ Je Fund ein Objekt mit genau diesen Feldern, dieselben, die `review_kit.py recor
 - Die Marke ist eine Auskunft, kein Beleg: Sie zeigt nur, dass der Schreiber des Ergebnisses
   die Datei bis zur letzten Zeile kennt. Dass der Unteragent den Auftrag sah, belegt nur sein
   Transkript.
-- Weitere Felder fallen weg.
+- Weitere Felder fallen weg. `id`, `fingerprint` und `evidence_level` setzt `merge`, nie der
+  Reviewer; ein Reviewer, der sie nennt, verliert sie.
 
 `record` prüft jeden Fund so, und **ein** ungültiger Fund macht die ganze Liste ungültig; es
 wird nichts geschrieben:
@@ -331,6 +345,14 @@ wird nichts geschrieben:
 | `line` | ganze Zahl ≥ 0; Text `12`, `L12`, `12-14`, `12 - 14`, `12–14`, `L12-L14`, `12 bis 14` (vertauschte Enden werden sortiert, `12-12` wird 12); `null`, fehlt oder leerer Text wird `null` | negative Zahl, Kommazahl, `true`/`false`, Objekt, Liste; Text ohne diese Form, etwa `"near 40"`, `"ca. 12"` oder `"12, 15"` |
 | `summary` | nicht leerer Text | fehlt, leer oder kein Text |
 | `failure_scenario` | Text (leer wird `null`), `null` oder fehlt | Zahl, Objekt, Liste, `true`/`false` |
+
+| `kind` | eines von `fehler`, `regelverstoss`, `risiko`, `stil`, `struktur` | fehlt; ein anderer Wert |
+| `spec_gap` | `true` oder `false` | fehlt; Text, Zahl |
+| `origin`, `severe`, `rule`, `value` | fehlt; `origin` `diff` oder `vorbestehend`; `severe` `true` oder `false`; `rule` nicht leerer Text; `value` Zahl oder Text | ein anderer Wert; `regelverstoss` ohne `rule` |
+| Fund in einem Teil-Paket | `rule` aus den Regeln des Auftrags, `line`, `origin`, und `value` oder `failure_scenario` | eine Regel-ID, die nicht im Auftrag steht; eines der Felder fehlt |
+
+Paket, Marke und Stufe prüft `record` zuerst; erst wenn sie stimmen, zählen `kind` und
+`spec_gap`. Wer das falsche Paket nennt, liest das, nicht einen Befund über `kind`.
 
 Steht keine einzelne Zeile fest, ist `line` `null`, nicht eine Umschreibung wie `"near 40"`. Der
 Ablauf in `failure_scenario` ist ein Satz als Text, kein Objekt mit Feldern.

@@ -123,7 +123,44 @@ def _apply_commits(root: Path, commits: object) -> None:
             _git(root, "tag", tag)
 
 
-def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None) -> Workspace:
+def _neighbor_dirs(manifest: dict, skills_root: Path | None, tested: str | None) -> list[Path]:
+    """Die Skill-Ordner, die `"neighbors"` in fixture.json neben die geprüfte Skill legt,
+    je Name einmal. Die geprüfte Skill selbst ist kein Nachbar: Im Lauf ohne Skill läge sie
+    sonst doch im Workspace."""
+    names = manifest.get("neighbors")
+    if names is None:
+        return []
+    where = "fixture.json: 'neighbors'"
+    if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+        raise WorkspaceError(f"{where} muss eine Liste von Skill-Namen sein")
+    if skills_root is None:
+        raise WorkspaceError(f"{where} verlangt den Ordner skills/ (skills_root)")
+    found = []
+    for name in dict.fromkeys(names):
+        if Path(name).name != name or name in (".", ".."):
+            raise WorkspaceError(f"{where}: {name!r} ist kein Skill-Name")
+        if name == tested:
+            raise WorkspaceError(f"{where} nennt die geprüfte Skill {name!r}")
+        source = Path(skills_root) / name
+        if not (source / "SKILL.md").is_file():
+            raise WorkspaceError(f"{where}: Skill {name!r} nicht gefunden unter {skills_root}")
+        found.append(source)
+    return found
+
+
+def _install_skill(source: Path, dest: Path) -> None:
+    target = dest / ".claude" / "skills" / source.name
+    if target.exists():
+        # Eine Fixture, die selbst schon einen .claude/skills/<name>/-Unterbaum
+        # mitbringt, wird von der echten Skill stillschweigend überschrieben — das
+        # verdient eine sichtbare Warnung statt eines lautlosen Verlusts (Punkt 5).
+        print(f"Warnung: Fixture bringt bereits {target.relative_to(dest)} mit — wird überschrieben")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    _copytree(source, target, what="Skill", dirs_exist_ok=True)
+
+
+def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None, *,
+            skills_root: Path | None = None, tested: str | None = None) -> Workspace:
     """Baue einen frischen Workspace unter `dest` auf und liefere seine Baseline.
 
     `skill_dir=None` ist der Baseline-Workspace für `--without-skill` (Spec 18):
@@ -131,6 +168,12 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None) -> Wor
     `.claude/skills/` installiert. Bringt die Fixture selbst einen Skill-Ordner mit,
     bleibt er; ob der Agent dadurch die Skill sieht, prüft der Runner am
     `skills`-Feld des Transcripts, nicht der Workspace.
+
+    `"neighbors": ["<skill>", …]` in fixture.json legt weitere Skills aus `skills_root`
+    nach `.claude/skills/`, auch im Lauf ohne Skill (Spec 30): Eine Skill, die eine
+    andere als Prozess aufruft, lässt sich sonst nur im Zustand „fehlt“ messen. `tested`
+    ist der Name der geprüften Skill (im Lauf ohne Skill ist `skill_dir` None); ohne Angabe
+    gilt der Ordnername von `skill_dir`.
     """
     if skill_dir is not None:
         skill_dir = Path(skill_dir)
@@ -142,6 +185,7 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None) -> Wor
 
     wants_git = False
     manifest: dict = {}
+    neighbors: list[Path] = []
     if fixture_dir is not None:
         fixture_dir = Path(fixture_dir)
         if not fixture_dir.is_dir():
@@ -155,6 +199,8 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None) -> Wor
         else:
             manifest = {}
         wants_git = bool(manifest.get("git", False))
+        own_name = tested or (Path(skill_dir).name if skill_dir is not None else None)
+        neighbors = _neighbor_dirs(manifest, skills_root, own_name)
         _copytree(
             fixture_dir, dest, what="Fixture",
             dirs_exist_ok=True,
@@ -175,15 +221,10 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None) -> Wor
             raise WorkspaceError("fixture.json: 'commits' verlangt \"git\": true")
         _apply_commits(dest, declared_commits)
 
+    for neighbor in neighbors:
+        _install_skill(neighbor, dest)
     if skill_dir is not None:
-        skill_target = dest / ".claude" / "skills" / skill_dir.name
-        if skill_target.exists():
-            # Eine Fixture, die selbst schon einen .claude/skills/<name>/-Unterbaum
-            # mitbringt, wird von der echten Skill stillschweigend überschrieben — das
-            # verdient eine sichtbare Warnung statt eines lautlosen Verlusts (Punkt 5).
-            print(f"Warnung: Fixture bringt bereits {skill_target.relative_to(dest)} mit — wird überschrieben")
-        skill_target.parent.mkdir(parents=True, exist_ok=True)
-        _copytree(skill_dir, skill_target, what="Skill", dirs_exist_ok=True)
+        _install_skill(skill_dir, dest)
 
     baseline = snapshot(dest)
     baseline[GIT_HEAD_KEY] = current_git_head(dest) if wants_git else None

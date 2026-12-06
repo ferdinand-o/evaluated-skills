@@ -107,7 +107,7 @@ Prüfpunkt `base..HEAD`. Die Schalter für den Plan von deep-review kommen aus
 | `--profile checkpoint` oder `--profile standard` | `profile` | wie gemeldet; Fokus bleibt `bugs` |
 | `--soll-file <datei>` | subagent-dev | nur und immer im Profil `checkpoint` (deep-review lehnt es sonst ab). Eine Regel: Das Soll sind die Task-Dateien des Bereichs (Tasks seit dem letzten `mark`), geschrieben nach `.skills/cache/tasks/soll-<prüfpunkt>.md` (`<prüfpunkt>` wie im runlog, etwa `before-5` oder `final`). Bei der Nachprüfung einer Fix-Runde kommt `fix-task.md` dieser Runde dazu, und zwar als ihre Kopie `.skills/cache/tasks/fix-task-<prüfpunkt>-<runde>.md` (Fix-Pfad, Schritt 1), denn `fix-task` überschreibt `fix-task.md` jede Runde, und `_meta.soll_file` hält nur den Pfad: Task-Dateien und Kopie gehen zusammen als `soll-<prüfpunkt>-<runde>.md` an deep-review. Im Profil `standard` ist das Soll die Commit-Messages des Bereichs |
 | `--since <lauf>[,<lauf>…]` | `since_runs` | am finalen Prüfpunkt alle Läufe aus `runs`; bei der Nachprüfung eines Fixes der Lauf des Prüfpunkts (Fix-Pfad, Schritt 4); sonst weglassen |
-| `--verify` | subagent-dev | am finalen Prüfpunkt immer: Er meldet `standard`, und dort prüft deep-review sonst nicht (Spec 28); im Profil `checkpoint` ohnehin gesetzt, sonst weglassen |
+| `--verify` | subagent-dev | an jedem Prüfpunkt, auch im Profil `standard` (Spec 30): Ohne Urteil wäre jeder Fund Stufe C, und die Triage ließe nichts in die Fix-Task; im Profil `checkpoint` ist es ohnehin gesetzt |
 
 - **`--since` wirkt je Datei.** Eine Datei übernimmt die Funde eines früheren Laufs, wenn ihr
   Datei-Schlüssel (Inhalt am ZIEL und Gegenstellen-Zeilen ihrer geänderten Stellen) gleich
@@ -167,15 +167,43 @@ sagt wörtlich:
 
 > Review ohne Abdeckungsnachweis
 
+## Qualitätslauf an `group` und `final`
+
+Meldet `checkpoint status` `quality_due: true` (Prüfpunkte der Art `group` und `final`), läuft nach dem Lauf mit
+Fokus `bugs` ein zweiter über denselben Bereich:
+
+```
+review_kit.py plan --range <bereich> --profile standard --focus quality --verify
+```
+
+Das Profil `checkpoint` erlaubt nur den Fokus `bugs`, darum `standard`. deep-review zerlegt den Bereich in
+Teilprüfungen (Struktur, Kopplung, Duplizierung) mit den Regel-IDs von code-standards; trifft keine Bedingung zu,
+sagt `plan` „keine Teilprüfung fällig“, und es gibt keinen Lauf. Die Funde gehen durch dieselbe Triage: Ein
+bestätigter Fund der Art `struktur` heißt „umbauen“ und wird eine geplante Task über work-plan, keine Fix-Runde.
+Fehlt code-standards, läuft der Fokus ohne Regel-IDs; die Übergabe sagt das.
+
+## Eskalation des Modells
+
+Scheitert eine Task zweimal, läuft ein Versuch mit dem stärkeren Modell. Den setzt
+`plan_to_tasks.py escalate --task <N>`: Es hebt das Modell in `gate.json` und in der Task-Datei an und endet beim
+höchsten mit Exit 1. Der Dispatch nimmt das Modell danach wie immer aus `gate.json`
+(`references/dispatch-hook.md`).
+
 ## Fix-Pfad nach einem Prüfpunkt
 
 | Schritt | Inhalt |
 | --- | --- |
-| 1 | `python plan_to_tasks.py fix-task --verdicts <datei>` schreibt `.skills/cache/tasks/fix-task.md`. Eingabe: `findings.json` von deep-review (nach `merge`, Objekt mit `_meta` und `findings`; jeder Fund außer einem widerlegten zählt, ein Paket-Ergebnis `results/<id>.json` wird abgewiesen), die JSON-Liste von `/code-review` (`file`, `line`, `summary`; jeder übernommene Fund zählt) oder `verdicts.jsonl` (nur Status `bestätigt`/`plausibel`, `FIX_STATUSES`). Ohne Fund fällt der Aufruf mit Exit 1. Aus `findings.json` von deep-review lässt `fix-task` jeden Fund mit Urteil `widerlegt` (`verdict`, aus `verify`) weg und nennt ihre Zahl in der Task-Datei („Weggelassen: <n> widerlegte Funde“, die Nummern bleiben die von `findings.json`); `bestätigt`, `unklar` und Funde ohne Urteil bleiben, sind alle widerlegt, fällt der Aufruf mit Exit 1. In `findings.json` und im Bericht bleibt jeder widerlegte Fund stehen. Danach `fix-task.md` nach `.skills/cache/tasks/fix-task-<prüfpunkt>-<runde>.md` kopieren: Die nächste Runde überschreibt sie, Schritt 4 und der finale Prüfpunkt gleichen mit der Kopie ab. |
-| 2 | Allowlist: `path` und `related` jedes Funds (aus `findings.json` und der `/code-review`-Liste nur `file`); Akzeptanz je Fund „behoben und mit Test belegt"; Modell: das höchste der Tasks in `gate.json`, deren `files` die Funde berühren, sonst `opus`. |
+| 1 | `python plan_to_tasks.py fix-task --verdicts <datei> [--accept <n>[,<n>…]] [--decline <n>[,<n>…]]` ordnet jeden Fund über `triage.py` in eine Klasse ein (`references/triage.md`), schreibt `.skills/cache/tasks/triage.json` und, wenn es Funde der Klassen „jetzt beheben“ oder „Beleg zuerst“ gibt, `.skills/cache/tasks/fix-task.md`. Eingabe: `findings.json` von deep-review (nach `merge`, Objekt mit `_meta` und `findings`; ein Paket-Ergebnis `results/<id>.json` wird abgewiesen), die JSON-Liste von `/code-review` (`file`, `line`, `summary`) oder `verdicts.jsonl` (nur Status `bestätigt`/`plausibel`, `FIX_STATUSES`). Die Liste von `/code-review` und `verdicts.jsonl` tragen keine Felder für die Einordnung: Ihre Funde heißen „vorlegen“, bis der Nutzer sie freigibt. Ein Fund mit Urteil `widerlegt` ist „abgelehnt“; die Task-Datei nennt ihre Zahl („Weggelassen: <n> widerlegte Funde“, die Nummern bleiben die von `findings.json`); sind alle widerlegt, fällt der Aufruf mit Exit 1. Ohne Fund für die Fix-Task endet der Aufruf mit Exit 1 und nennt die Zahl je Klasse; `triage.json` steht dann trotzdem. `--accept` und `--decline` setzt der Hauptagent nur nach der Antwort des Nutzers. In `findings.json` und im Bericht bleibt jeder Fund stehen. Jeder Aufruf hängt je Fund eine Zeile an `.skills/subagent-dev/findings.jsonl` (wird committet). Danach `fix-task.md` nach `.skills/cache/tasks/fix-task-<prüfpunkt>-<runde>.md` kopieren: Die nächste Runde überschreibt sie, Schritt 4 und der finale Prüfpunkt gleichen mit der Kopie ab. |
+| 2 | Allowlist: `path` und `related` der Funde in der Fix-Task (aus `findings.json` und der `/code-review`-Liste nur `file`); Akzeptanz je Fund nach Klasse: „jetzt beheben“ bei einem Fehler „roter Test, dann behoben“, bei einem Regelverstoß „behoben“, mit Test nur, wenn die Regel Verhalten betrifft; „Beleg zuerst“ ein Versuch für einen roten Test, sonst nichts ändern und vorlegen. Die Fix-Task trägt den Regelblock ihrer Allowlist und den Namen `Fix-Funde`; Modell: das höchste der Tasks in `gate.json`, deren `files` die Funde berühren, sonst `opus`. |
 | 3 | Ein Agent arbeitet sie in einem frischen Worktree vom integrierten Stand ab; dann `verify`, Merge, Gesamttests. |
 | 4 | Nachprüfung: deep-review über `<prüfpunkt-basis>..HEAD` im selben Profil (Soll nach der Zeile `--soll-file` oben) mit `--since <lauf des Prüfpunkts>`, ab der zweiten Runde dazu die Läufe der Nachprüfungen davor. Vor dem Fix den `range` aus `checkpoint status` notieren, er lautet `<prüfpunkt-basis>..<vor-fix>`: `<vor-fix>` ist das ZIEL des reviewten Bereichs. Neu reviewt wird, was der Fix geändert hat, samt den Aufrufern, deren Gegenstellen sich dabei geändert haben (ein Fund in `a.py`, behoben in der aufgerufenen `b.py`: `a.py` steht wieder im Plan, wenn sich ihr Schlüssel geändert hat); der Rest kommt mit seinen Funden aus dem Lauf des Prüfpunkts. Darunter können schon behobene sein: Einen übernommenen Fund, den `fix-task-<prüfpunkt>-<runde>.md` einer Runde dieses Prüfpunkts nennt (gleiche Datei und `summary`, die Zeile kann sich verschoben haben), lässt der Hauptagent nur aus der Eingabe des nächsten `fix-task` weg; in `findings.json` und im Bericht bleibt er (sonst meldet `audit` `lost_findings` oder `report_mismatch`), und unter `## Einordnung` darf der Bericht ihn „laut fix-task-<prüfpunkt>-<runde> behoben“ nennen. Bleiben andere Funde, ist das die nächste Runde ab Schritt 1 mit einer gekürzten Kopie der `findings.json` ohne die schon behobenen, die der Hauptagent nach `.skills/cache/tasks/findings-<prüfpunkt>-<runde>.json` schreibt; das `findings.json` des Laufs ändert er nicht. Ein Fix nur an Tests oder Doku ändert keinen Schlüssel: `plan` übernimmt dann alle Dateien („Pakete: keine — alle Dateien übernommen“), und der Lauf zählt in Schritt 5 wie jeder. Lehnt `plan` mit „nichts zu reviewen“ ab (keine reviewbare Datei im Bereich), gibt es keinen Lauf der Nachprüfung: in Schritt 5 `--run none` für sie, und die Übergabe sagt es. Ohne deep-review `/code-review` nur über die Fix-Commits, `<vor-fix>..HEAD`. |
 | 5 | `checkpoint mark` je Lauf, in dieser Reihenfolge, damit `runs` den ganzen Bereich deckt (der finale Prüfpunkt braucht beide für die Abdeckungskette): `--commit <vor-fix> --run <lauf des Prüfpunkts>`, dann je Nachprüfung `--commit <ihr Ende> --run <ihr lauf>` (ohne Lauf `--run none`), jeweils mit `--tasks <ids>`. Ohne deep-review einmal `--commit HEAD --run none`. |
+
+Die Übergabe nach `fix-task` nennt je Klasse die Zahl aus `triage.json` und legt „vorlegen“ und „entscheiden“
+dem Nutzer mit den Funden selbst vor; „umbauen“ wird eine geplante Task über work-plan, „später“ bleibt in
+der Befundliste. Die Schleife endet, sobald eine Nachprüfung keinen Fund der Regeln 9 oder 10 bringt
+(`fix_task` in `triage.json` ist leer). Fehlt `triage.py`, schreibt `fix-task` keine Fix-Task und sagt
+„ungeprüft — Triage nicht verfügbar“.
 
 Höchstens **zwei Fix-Runden je Prüfpunkt**, dann Eskalation an den Nutzer. Diese Grenze
 verlangt die SKILL.md; anders als in E8 der Spec (`MAX_FIX_ROUNDS = 2`) steht sie nicht

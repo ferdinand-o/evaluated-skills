@@ -1038,7 +1038,68 @@ Funde mit `evidence`, daher keine Prüfaufträge).
 Audit aller drei Läufe lückenlos (1/1). Gesamttests nach Runde 2: 1942 bestanden, der bekannte
 umgebungsbedingte Fehler in `test_rest_api_architect_gate`.
 
+## Spec 30 (2026-12-06)
+
+Spec 30 gibt den Funden Felder für die Triage und zerlegt den Fokus `quality`. Gebaut sind:
+`record` verlangt je Fund `kind` und `spec_gap` und nimmt `origin`, `severe`, `rule` und
+`value` an; `merge` vergibt `id` (ULID), `fingerprint` und `evidence_level`; der Fokus
+`quality` läuft in Teil-Paketen (`struktur`, `kopplung`, `duplizierung`) mit den Regel-IDs
+und Messwerten von code-standards, nur wo die Bedingung am Diff zutrifft (`parts.py`); ohne
+code-standards fällt er auf den alten Auftrag zurück und sagt das in Plan und Bericht.
+
+### Evals
+
+Die Läufe mit `run_evals.py` (mit Skill und mit `--without-skill`) sind **nicht gefahren**: Das 7-Tage-Limit stand beim Bau bei 85 %, und `run_evals.py` wählt nur ganze Skills, nicht einzelne Evals. Gemessen ist der mechanische Teil: Die Repo-Tests bauen je Eval den Workspace der Fixture mit `evalkit.workspace.prepare`, rufen die Skripte so auf, wie der Prompt es verlangt, und prüfen die Assertions aus `evals.json` gegen die echte Ausgabe, je mit einer Gegenprobe, an der die Assertions scheitern müssen.
+
+| Eval | Klasse | Fixture | mechanisch | Gegenprobe (Assertions scheitern) | mit Skill | ohne Skill |
+|---|---|---|---|---|---|---|
+| `findings-carry-kind-and-ulid` | behavior | dr-seeded | bestanden mit einem gemeldeten Fehler | Ergebnis ohne Fund | nicht gefahren | nicht gefahren |
+| `quality-parts-follow-conditions` | contract | dr-parts (Nachbar code-standards) | bestanden | Fokus `bugs` | nicht gefahren | nicht gefahren |
+| `part-finding-names-its-rule` | behavior | dr-parts (Nachbar code-standards) | bestanden nach `merge` | vor `merge`; `record` weist `ERR-01` ab | nicht gefahren | nicht gefahren |
+
+Test: `python -m pytest tests/test_deep_review_kit.py -q -k test_evals_and_fixtures`
+(2 bestanden). Die zwei `behavior`-Evals hängen an einem Fund des Reviewers; der mechanische
+Durchlauf legt den Fund selbst ab und zeigt nur, dass die Muster greifen, wenn er gemeldet wird.
+
+Die zehn alten Evals sind seit den Pflichtfeldern in `record` nicht gefahren. Ihr mechanischer
+Durchlauf (`test_evals_and_fixtures`) ist grün; er legt leere Ergebnisse ab und sagt nichts
+darüber, ob ein Reviewer die Felder beim ersten Anlauf setzt.
+
+### Repo-Tests gegen `main` (E8)
+
+Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-triage`:
+
+- `python -m pytest tests/test_deep_review_kit.py tests/test_deep_review_parts.py -q`: 20 rot,
+  353 grün. Die roten sind die zwanzig aus `test_deep_review_kit.py`, die auch auf `main`
+  rot sind (dieselben Testnamen wie im Lauf vor der Änderung); keiner davon ist ein Test von Spec 30.
+- `python -m pytest tests --ignore=tests/test_deep_review_kit.py -q`: 96 rot, 2013 grün, 1
+  übersprungen (Stand nach den Evals, vor den Doku-Commits). Dieselben 96 Tests sind auf dem
+  Commit vor den Evals (`4147a57`) rot: nachgemessen in einem Hilfs-Worktree mit genau diesen
+  96 Test-IDs. Darunter `test_final_b_f6_directory_check_against_repo_root` (Symlink-Recht).
+- Über die sechs Dateien aus E8 sind damit 21 Tests rot, wie auf `main` (9203f87, laut Spec).
+  Der Vergleich gegen `main` selbst ist nicht neu gemessen; die Zahl dort stammt aus der Spec.
+
+### Nachzug nach dem Bau
+
+- **Der Bericht nennt jetzt „ohne Regel-IDs — code-standards fehlt“.** Die Spec verlangt den
+  Vermerk in Plan und Bericht; gebaut war er nur im Plan und in der Ausgabe von `plan`. Er
+  steht in der Zeile `- Hinweise:` (`_notes_text`), Test
+  `test_quality_report_names_the_missing_rules` (erst rot, dann grün).
+- **`--since` gilt nicht mit Teil-Paketen;** das steht nicht in der Spec und folgt aus dem
+  Pfad-Modus der Teil-Pakete (known-limits).
+
 ## Was nicht gemessen wurde
+
+**Spec 30 (2026-12-06)** — Nicht gelaufen:
+- die Evals mit `run_evals.py`, weder die drei neuen noch die zehn alten, weder mit noch ohne
+  Skill (Limit); gemessen ist nur der mechanische Durchlauf in den Repo-Tests;
+- „keine Teilprüfung fällig“ hat keine Eval (der Fall schreibt keine Datei), ihn prüfen die
+  Repo-Tests;
+- ob Teilprüfungen mehr finden als ein Prüfer mit Kriterienliste, und ob die alten Evals mit
+  den Pflichtfeldern in `record` instabiler werden;
+- Trigger und Routing; die Description ist unverändert;
+- die Prüfpunkte für die Abschnitte 2 und 3 des Plans von Spec 30 (nur Abschnitt 1 hat einen
+  deep-review-Lauf).
 
 **deep-review nach Spec 28: Abnahme B reduziert (Budget 30 USD)** — Nicht gelaufen:
 - der zweite Lauf auf `py-diff` und `dl-diff`; „≥ 5,5 im Mittel" ist mit je einem Lauf nur

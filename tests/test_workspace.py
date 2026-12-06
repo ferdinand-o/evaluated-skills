@@ -325,3 +325,72 @@ def test_prepare_without_skill_leaves_a_fixture_provided_skill_dir_alone(tmp_pat
     (fixture / ".claude" / "skills" / "handoff" / "SKILL.md").write_text("---\nname: handoff\n---\n", encoding="utf-8")
     ws = prepare(tmp_path / "ws", None, fixture)
     assert (ws.root / ".claude" / "skills" / "handoff" / "SKILL.md").is_file()
+
+
+def make_neighbor_fixture(tmp_path, neighbors):
+    fixture = make_fixture(tmp_path)
+    manifest = {"git": True, "description": "test", "neighbors": neighbors}
+    (fixture / "fixture.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return fixture
+
+
+def test_neighbors_are_installed_next_to_the_skill(tmp_path):
+    skill = make_skill(tmp_path)
+    make_skill(tmp_path, "code-standards")
+    fixture = make_neighbor_fixture(tmp_path, ["code-standards"])
+    ws = prepare(tmp_path / "ws", skill, fixture, skills_root=tmp_path / "skills")
+    skills = ws.root / ".claude" / "skills"
+    assert (skills / "code-standards" / "SKILL.md").is_file()
+    assert (skills / "handoff" / "SKILL.md").is_file()
+
+
+def test_neighbors_are_installed_without_the_skill(tmp_path):
+    make_skill(tmp_path, "code-standards")
+    fixture = make_neighbor_fixture(tmp_path, ["code-standards"])
+    ws = prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills")
+    skills = ws.root / ".claude" / "skills"
+    assert (skills / "code-standards" / "SKILL.md").is_file()
+    assert sorted(p.name for p in skills.iterdir()) == ["code-standards"]
+
+
+def test_neighbors_unknown_name_is_a_fixture_error(tmp_path):
+    fixture = make_neighbor_fixture(tmp_path, ["gibt-es-nicht"])
+    (tmp_path / "skills").mkdir()
+    with pytest.raises(WorkspaceError, match="neighbors.*gibt-es-nicht"):
+        prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills")
+
+
+@pytest.mark.parametrize("bad", ["code-standards", [1], ["../handoff"], ["a/b"]])
+def test_neighbors_malformed_is_a_fixture_error(tmp_path, bad):
+    make_skill(tmp_path)
+    fixture = make_neighbor_fixture(tmp_path, bad)
+    with pytest.raises(WorkspaceError, match="neighbors"):
+        prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills")
+
+
+def test_neighbors_without_skills_root_is_a_fixture_error(tmp_path):
+    fixture = make_neighbor_fixture(tmp_path, ["code-standards"])
+    with pytest.raises(WorkspaceError, match="neighbors"):
+        prepare(tmp_path / "ws", None, fixture)
+
+
+def test_fixture_without_neighbors_installs_only_the_skill(tmp_path):
+    ws = prepare(tmp_path / "ws", make_skill(tmp_path), make_fixture(tmp_path), skills_root=tmp_path / "skills")
+    assert sorted(p.name for p in (ws.root / ".claude" / "skills").iterdir()) == ["handoff"]
+
+
+def test_neighbors_named_twice_are_installed_once_without_warning(tmp_path, capsys):
+    make_skill(tmp_path, "code-standards")
+    fixture = make_neighbor_fixture(tmp_path, ["code-standards", "code-standards"])
+    prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills")
+    assert "Warnung" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("with_skill", [True, False])
+def test_neighbors_naming_the_tested_skill_is_a_fixture_error(tmp_path, with_skill):
+    skill = make_skill(tmp_path)
+    fixture = make_neighbor_fixture(tmp_path, ["handoff"])
+    with pytest.raises(WorkspaceError, match="neighbors.*geprüfte Skill"):
+        prepare(tmp_path / "ws", skill if with_skill else None, fixture,
+                skills_root=tmp_path / "skills", tested="handoff")
+    assert not (tmp_path / "ws" / ".claude" / "skills" / "handoff").exists()
