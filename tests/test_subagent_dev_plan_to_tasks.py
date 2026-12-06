@@ -1,5 +1,8 @@
 import json
+from pathlib import Path
 import re
+
+import pytest
 import shutil
 import subprocess
 import sys
@@ -1796,7 +1799,7 @@ def test_checkpoint_command(tmp_path):
     assert state["plan"].endswith("plan.md") and state["_meta"]["schema"] == ptt.SCHEMA_VERSION
     # Kein geplanter Prüfpunkt, nichts geändert: nicht fällig.
     cp = _cp_status(repo, 3)
-    assert list(cp) == ["_meta", "due", "reasons", "range", "changed_lines", "binary_files", "profile", "since_runs"]
+    assert list(cp) == ["_meta", "due", "reasons", "range", "changed_lines", "binary_files", "profile", "since_runs", "quality_due"]
     assert (cp["due"], cp["reasons"], cp["range"], cp["changed_lines"]) == (False, [], f"{base}..{base}", 0)
     # .skills/ zählt nicht, Binärdateien zählen 0 und stehen in binary_files.
     _commit(repo, {
@@ -2078,7 +2081,7 @@ def test_fix_task_from_verdicts(tmp_path):
             _verdict("F4", "src/d.py", "offen", ["src/e.py"])]
     verdicts.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
     out = tmp_path / "tasks"
-    target = ptt.fix_task_from_verdicts(verdicts, out)
+    target = _fix_all(verdicts, out)
     text = target.read_text(encoding="utf-8")
     assert text.startswith("<!-- skill: subagent-dev | schema: 1 | generated: ")
     block = ptt.parse_task_machine_block(text)
@@ -2086,7 +2089,7 @@ def test_fix_task_from_verdicts(tmp_path):
     assert block["produces"] == [] and block["plan"] == str(verdicts)
     assert {"task_id", "plan", "allowlist", "produces"} <= set(block)
     criteria = _criteria(text)
-    assert criteria.count("behoben und mit Test belegt") == 2
+    assert criteria.count("roter Test, dann behoben — vom Nutzer freigegeben") == 2
     assert "F1" in criteria and "F2" in criteria and "F3" not in criteria and "F4" not in criteria
     assert "a bricht bei leerer Eingabe" in criteria
 
@@ -2098,10 +2101,10 @@ def test_fix_task_from_code_review_list(tmp_path):
         {"file": "src/y.py", "line": 3, "summary": "KeyError", "failure_scenario": "fehlender Schlüssel"},
         {"file": "src/x.py", "line": 40, "summary": "None", "failure_scenario": "kein Wert"},
     ]), encoding="utf-8")
-    target = ptt.fix_task_from_verdicts(findings, tmp_path / "tasks")
+    target = _fix_all(findings, tmp_path / "tasks")
     text = target.read_text(encoding="utf-8")
     assert ptt.parse_task_machine_block(text)["allowlist"] == ["src/x.py", "src/y.py"]
-    assert _criteria(text).count("behoben und mit Test belegt") == 3
+    assert _criteria(text).count("roter Test, dann behoben — vom Nutzer freigegeben") == 3
     assert "Off-by-one" in text and "leere Liste" in text
 
 
@@ -2124,10 +2127,10 @@ def test_fix_task_reads_deep_review_findings(tmp_path):
                {"file": "src/c.py", "line": "5-9", "summary": "Spanne",
                 "failure_scenario": "bricht", "packets": ["p3"], "reused_from": None, "sources": []}]}
     findings.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding="utf-8")
-    text = ptt.fix_task_from_verdicts(findings, tmp_path / "tasks").read_text(encoding="utf-8")
+    text = _fix_all(findings, tmp_path / "tasks").read_text(encoding="utf-8")
     assert ptt.parse_task_machine_block(text)["allowlist"] == ["src/a.py", "src/b.py", "src/c.py"]
     criteria = _criteria(text)
-    assert criteria.count("behoben und mit Test belegt") == 3
+    assert criteria.count("roter Test, dann behoben — vom Nutzer freigegeben") == 3
     assert "(src/a.py:12-14)" in criteria and "(src/c.py:5-9)" in criteria
     assert "(src/b.py)" in criteria and "src/b.py:" not in criteria and "None" not in criteria
     # Je Quelle ein Paar Zeile: Summary; Szenario — nicht die mit ` | ` verbundenen Texte.
@@ -2137,27 +2140,27 @@ def test_fix_task_reads_deep_review_findings(tmp_path):
     assert "Spanne; bricht" in criteria  # ohne `sources` wie bisher
     # Einzeilig geschrieben bleibt es ein Objekt, kein jsonl.
     findings.write_text(json.dumps(doc, ensure_ascii=False), encoding="utf-8")
-    assert ptt.main(["fix-task", "--verdicts", str(findings), "--out-dir", str(tmp_path / "t2")]) == 0
+    assert _fix_cli(findings, tmp_path / "t2") == 0
     # Leere `findings` -> Exit 1, nichts geschrieben.
     findings.write_text(json.dumps({"_meta": doc["_meta"], "findings": []}), encoding="utf-8")
     out = tmp_path / "t3"
-    assert ptt.main(["fix-task", "--verdicts", str(findings), "--out-dir", str(out)]) == 1
+    assert _fix_cli(findings, out) == 1
     assert not list(out.glob("*fix*"))
     # `findings` keine Liste -> Exit 1.
     findings.write_text(json.dumps({"_meta": doc["_meta"], "findings": "x"}), encoding="utf-8")
-    assert ptt.main(["fix-task", "--verdicts", str(findings), "--out-dir", str(out)]) == 1
+    assert _fix_cli(findings, out) == 1
 
 
 def test_fix_task_old_forms_stay_readable_next_to_deep_review_findings(tmp_path):
     lst = tmp_path / "list.json"
     lst.write_text(json.dumps([{"file": "src/x.py", "line": None, "summary": "S", "failure_scenario": None}]),
                    encoding="utf-8")
-    text = ptt.fix_task_from_verdicts(lst, tmp_path / "t1").read_text(encoding="utf-8")
+    text = _fix_all(lst, tmp_path / "t1").read_text(encoding="utf-8")
     assert "(src/x.py)" in _criteria(text) and "None" not in _criteria(text)
     jl = tmp_path / "verdicts.jsonl"
     jl.write_text(json.dumps(_verdict("F1", "src/a.py", "bestätigt")) + "\n", encoding="utf-8")  # eine Zeile, Objekt ohne findings
     assert ptt.parse_task_machine_block(
-        ptt.fix_task_from_verdicts(jl, tmp_path / "t2").read_text(encoding="utf-8"))["allowlist"] == ["src/a.py"]
+        _fix_all(jl, tmp_path / "t2").read_text(encoding="utf-8"))["allowlist"] == ["src/a.py"]
 
 
 def test_fix_task_model_is_highest_of_affected_tasks_and_command(tmp_path):
@@ -2169,17 +2172,17 @@ def test_fix_task_model_is_highest_of_affected_tasks_and_command(tmp_path):
         {"id": 3, "files": ["src/z.py"], "model": "opus"}]}), encoding="utf-8")
     verdicts = tmp_path / "v.jsonl"
     verdicts.write_text(json.dumps(_verdict("F1", "src/a.py", "bestätigt", ["src/b.py"])) + "\n", encoding="utf-8")
-    assert ptt.parse_task_machine_block(ptt.fix_task_from_verdicts(verdicts, out).read_text(encoding="utf-8"))["model"] == "opus"
+    assert ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))["model"] == "opus"
     verdicts.write_text(json.dumps(_verdict("F1", "src/a.py", "bestätigt")) + "\n", encoding="utf-8")
-    assert ptt.parse_task_machine_block(ptt.fix_task_from_verdicts(verdicts, out).read_text(encoding="utf-8"))["model"] == "sonnet"
-    assert ptt.main(["fix-task", "--verdicts", str(verdicts), "--out-dir", str(out)]) == 0
+    assert ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))["model"] == "sonnet"
+    assert _fix_cli(verdicts, out) == 0
 
 
 def test_fix_task_without_actionable_findings_writes_nothing(tmp_path):
     verdicts = tmp_path / "v.jsonl"
     verdicts.write_text(json.dumps(_verdict("F3", "src/c.py", "widerlegt")) + "\n", encoding="utf-8")
     out = tmp_path / "tasks"
-    assert ptt.main(["fix-task", "--verdicts", str(verdicts), "--out-dir", str(out)]) == 1
+    assert _fix_cli(verdicts, out) == 1
     assert not list(out.glob("*fix*"))
 
 
@@ -2245,11 +2248,11 @@ def test_fix_task_model_matches_directory_and_glob_entries(tmp_path):
     verdicts = tmp_path / "v.jsonl"
     for path in ("src/auth/token.py", "lib/x.py"):
         verdicts.write_text(json.dumps(_verdict("F1", path, "bestätigt")) + "\n", encoding="utf-8")
-        block = ptt.parse_task_machine_block(ptt.fix_task_from_verdicts(verdicts, out).read_text(encoding="utf-8"))
+        block = ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))
         assert block["model"] == "sonnet"  # Verzeichnis- und Glob-Eintrag treffen; Rückfall wäre opus
     # Keine Task passt: Rückfall opus.
     verdicts.write_text(json.dumps(_verdict("F1", "docs/x.md", "bestätigt")) + "\n", encoding="utf-8")
-    assert ptt.parse_task_machine_block(ptt.fix_task_from_verdicts(verdicts, out).read_text(encoding="utf-8"))["model"] == "opus"
+    assert ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))["model"] == "opus"
 
 
 def test_group_checkpoint_containing_verification_merges_into_final():
@@ -2483,16 +2486,16 @@ def test_fix_task_renders_each_source_of_a_merged_finding(tmp_path):
               "failure_scenario": "leere Liste"},
              {"packet": "p2", "reused_from": None, "line": "11-40", "summary": "KeyError",
               "failure_scenario": None}]}])
-    criteria = _criteria(ptt.fix_task_from_verdicts(findings, tmp_path / "tasks").read_text(encoding="utf-8"))
-    assert criteria == ("- Fund F1 (src/a.py:10-40): behoben und mit Test belegt\n"
+    criteria = _criteria(_fix_all(findings, tmp_path / "tasks").read_text(encoding="utf-8"))
+    assert criteria == ("- Jetzt beheben — Fund F1 (src/a.py:10-40): roter Test, dann behoben — vom Nutzer freigegeben\n"
                         "  - 10: Off-by-one; leere Liste\n"
                         "  - 11-40: KeyError")
     # Alte /code-review-Liste ohne `sources`: wie bisher.
     lst = tmp_path / "list.json"
     lst.write_text(json.dumps([{"file": "src/x.py", "line": 12, "summary": "Off-by-one",
                                 "failure_scenario": "leere Liste"}]), encoding="utf-8")
-    assert _criteria(ptt.fix_task_from_verdicts(lst, tmp_path / "t2").read_text(encoding="utf-8")) == (
-        "- Fund F1 (src/x.py:12): behoben und mit Test belegt\n  Off-by-one; leere Liste")
+    assert _criteria(_fix_all(lst, tmp_path / "t2").read_text(encoding="utf-8")) == (
+        "- Jetzt beheben — Fund F1 (src/x.py:12): roter Test, dann behoben — vom Nutzer freigegeben\n  Off-by-one; leere Liste")
 
 
 def test_fix_task_accepts_only_findings_json_of_deep_review(tmp_path, capsys):
@@ -2502,14 +2505,14 @@ def test_fix_task_accepts_only_findings_json_of_deep_review(tmp_path, capsys):
     out = tmp_path / "tasks"
     results = _dr_write(tmp_path / "p1.json", [item], {"skill": "deep-review", "schema": 1,
                                                        "generated": "record", "run": "r1", "packet": "p1"})
-    assert ptt.main(["fix-task", "--verdicts", str(results), "--out-dir", str(out)]) == 1
+    assert _fix_cli(results, out) == 1
     assert "ist ein Paket-Ergebnis, nicht findings.json" in capsys.readouterr().err
     other = _dr_write(tmp_path / "other.json", [item], {"skill": "other"})
-    assert ptt.main(["fix-task", "--verdicts", str(other), "--out-dir", str(out)]) == 1
+    assert _fix_cli(other, out) == 1
     assert "nicht 'deep-review'" in capsys.readouterr().err
     assert not out.exists()
     real = _dr_write(tmp_path / "findings.json", [item])
-    assert ptt.main(["fix-task", "--verdicts", str(real), "--out-dir", str(out)]) == 0
+    assert _fix_cli(real, out) == 0
 
 
 def test_fix_task_rejects_malformed_findings_without_traceback(tmp_path, capsys):
@@ -2526,17 +2529,17 @@ def test_fix_task_rejects_malformed_findings_without_traceback(tmp_path, capsys)
         lst = tmp_path / f"l{n}.json"
         lst.write_text(json.dumps([good, item]), encoding="utf-8")
         for path in (_dr_write(tmp_path / f"f{n}.json", [good, item]), lst):
-            assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 1, item
+            assert _fix_cli(path, out) == 1, item
             assert capsys.readouterr().err.startswith("fix-task: Fund 2: "), item
     jl = tmp_path / "v.jsonl"
     for row in (_verdict("F1", "../x.py", "bestätigt"), _verdict("F1", "src/a.py", "plausibel", ["/etc/x"])):
         jl.write_text(json.dumps(row) + "\n", encoding="utf-8")
-        assert ptt.main(["fix-task", "--verdicts", str(jl), "--out-dir", str(out)]) == 1
+        assert _fix_cli(jl, out) == 1
         assert capsys.readouterr().err.startswith("fix-task: F1 (Zeile 1): ")
     assert not out.exists()
     # Backslashes werden zu `/`.
     win = _dr_write(tmp_path / "win.json", [{**good, "file": "src\\b.py"}])
-    block = ptt.parse_task_machine_block(ptt.fix_task_from_verdicts(win, out).read_text(encoding="utf-8"))
+    block = ptt.parse_task_machine_block(_fix_all(win, out).read_text(encoding="utf-8"))
     assert block["allowlist"] == ["src/b.py"]
 
 
@@ -2544,19 +2547,19 @@ def test_fix_task_format_specific_messages_and_bom(tmp_path, capsys):
     """F4: eigene Meldung je Format; eine Datei mit UTF-8-BOM wird gelesen."""
     out = tmp_path / "tasks"
     empty = _dr_write(tmp_path / "findings.json", [])
-    assert ptt.main(["fix-task", "--verdicts", str(empty), "--out-dir", str(out)]) == 1
+    assert _fix_cli(empty, out) == 1
     assert "findings.json ohne Funde" in capsys.readouterr().err
     odd = tmp_path / "odd.json"
     odd.write_text(json.dumps({"Findings": []}), encoding="utf-8")
-    assert ptt.main(["fix-task", "--verdicts", str(odd), "--out-dir", str(out)]) == 1
+    assert _fix_cli(odd, out) == 1
     assert "Format nicht erkannt" in capsys.readouterr().err
     for text in ("42", '"x"', "[1]\n[2]"):
         odd.write_text(text, encoding="utf-8")
-        assert ptt.main(["fix-task", "--verdicts", str(odd), "--out-dir", str(out)]) == 1
+        assert _fix_cli(odd, out) == 1
         assert "Format nicht erkannt" in capsys.readouterr().err
     jl = tmp_path / "v.jsonl"
     jl.write_text(json.dumps(_verdict("F3", "src/c.py", "widerlegt")) + "\n", encoding="utf-8")
-    assert ptt.main(["fix-task", "--verdicts", str(jl), "--out-dir", str(out)]) == 1
+    assert _fix_cli(jl, out) == 1
     assert "keine Funde mit Status bestätigt/plausibel" in capsys.readouterr().err
     assert not out.exists()
     item = {"file": "src/a.py", "line": 3, "summary": "S", "failure_scenario": None}
@@ -2565,7 +2568,7 @@ def test_fix_task_format_specific_messages_and_bom(tmp_path, capsys):
                        (tmp_path / "bom.jsonl", json.dumps({"_meta": DR_META}) + "\n"
                         + json.dumps(_verdict("F1", "src/a.py", "bestätigt")) + "\n")):
         path.write_text("\ufeff" + body, encoding="utf-8")
-        assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 0, path.name
+        assert _fix_cli(path, out) == 0, path.name
 
 
 def test_fix_task_line_zero_and_empty_lines(tmp_path):
@@ -2573,16 +2576,16 @@ def test_fix_task_line_zero_and_empty_lines(tmp_path):
     jl = tmp_path / "v.jsonl"
     jl.write_text(json.dumps(_verdict("F1", "src/a.py", "bestätigt", lines=0)) + "\n"
                   + json.dumps(_verdict("F2", "src/b.py", "bestätigt", lines="")) + "\n", encoding="utf-8")
-    criteria = _criteria(ptt.fix_task_from_verdicts(jl, tmp_path / "t1").read_text(encoding="utf-8"))
+    criteria = _criteria(_fix_all(jl, tmp_path / "t1").read_text(encoding="utf-8"))
     assert "(src/a.py:0)" in criteria and "(src/b.py)" in criteria and "src/b.py:" not in criteria
     findings = _dr_write(tmp_path / "findings.json", [
         {"file": "src/a.py", "line": 0, "summary": "S", "failure_scenario": None, "sources": []}])
-    assert "(src/a.py:0)" in _criteria(ptt.fix_task_from_verdicts(findings, tmp_path / "t2").read_text(encoding="utf-8"))
+    assert "(src/a.py:0)" in _criteria(_fix_all(findings, tmp_path / "t2").read_text(encoding="utf-8"))
 
 
 def _fix_main(path, out, capsys):
     """fix-task über main: (Exit, stderr)."""
-    code = ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)])
+    code = _fix_cli(path, out)
     return code, capsys.readouterr().err
 
 
@@ -2642,7 +2645,7 @@ def test_fix_task_repo_path_normalised_and_restricted(tmp_path, monkeypatch, cap
 
     def allowlist(*paths, related=()):
         rows = [_verdict(f"F{n}", p, "bestätigt", related if n == 1 else ()) for n, p in enumerate(paths, 1)]
-        target = ptt.fix_task_from_verdicts(_write_rows(tmp_path / "v.jsonl", rows), out)
+        target = _fix_all(_write_rows(tmp_path / "v.jsonl", rows), out)
         return ptt.parse_task_machine_block(target.read_text(encoding="utf-8"))["allowlist"]
 
     assert allowlist("./src/a.py", "src/a.py", "src//a.py", "src/./a.py") == ["src/a.py"]
@@ -2651,7 +2654,7 @@ def test_fix_task_repo_path_normalised_and_restricted(tmp_path, monkeypatch, cap
     list_file = tmp_path / "l.json"
     list_file.write_text(json.dumps([{"file": "./src/a.py", "line": 1, "summary": "S"},
                                      {"file": "src/a.py", "line": 2, "summary": "T"}]), encoding="utf-8")
-    block = ptt.parse_task_machine_block(ptt.fix_task_from_verdicts(list_file, out).read_text(encoding="utf-8"))
+    block = ptt.parse_task_machine_block(_fix_all(list_file, out).read_text(encoding="utf-8"))
     assert block["allowlist"] == ["src/a.py"]
     shutil.rmtree(out)
     # `[`/`]` sind erlaubt (test_final_b_f2_brackets_in_path_are_a_file), `*` und `?` nicht.
@@ -2680,7 +2683,7 @@ def test_fix_task_accepts_bare_findings_and_summary_null(tmp_path, capsys):
     lst = tmp_path / "list.json"
     lst.write_text(json.dumps([{"file": "src/a.py", "line": 1, "summary": None, "failure_scenario": "crash"}]),
                    encoding="utf-8")
-    target = ptt.fix_task_from_verdicts(lst, tmp_path / "t2")
+    target = _fix_all(lst, tmp_path / "t2")
     criteria = _criteria(target.read_text(encoding="utf-8"))
     assert "crash" in criteria and "None" not in criteria
     # Beide leer: Exit 1 mit dem Fund.
@@ -2714,7 +2717,7 @@ def test_fix_task_line_normalised_like_review_kit(tmp_path, capsys):
         item = {"file": "src/a.py", "line": line, "summary": "S", "failure_scenario": None, **extra}
         lst = tmp_path / "l.json"
         lst.write_text(json.dumps([item]), encoding="utf-8")
-        return _criteria(ptt.fix_task_from_verdicts(lst, out).read_text(encoding="utf-8"))
+        return _criteria(_fix_all(lst, out).read_text(encoding="utf-8"))
 
     for given, shown in (("L12 - L14", "12-14"), ("12 - 14", "12-14"), ("12-14", "12-14"), ("L12-L14", "12-14"),
                          ("12 bis 14", "12-14"), ("12–14", "12-14"), ("14-12", "12-14"), ("12-12", "12"),
@@ -2729,7 +2732,7 @@ def test_fix_task_line_normalised_like_review_kit(tmp_path, capsys):
         assert f"(src/a.py:{text})" in criteria_for(text), text
         assert f"- {text}: x" in criteria_for(1, sources=[{"line": text, "summary": "x"}]), text
         row = _verdict("F1", "src/a.py", "bestätigt", lines=text)
-        crit = _criteria(ptt.fix_task_from_verdicts(_write_rows(tmp_path / "v.jsonl", [row]), out)
+        crit = _criteria(_fix_all(_write_rows(tmp_path / "v.jsonl", [row]), out)
                          .read_text(encoding="utf-8"))
         assert f"(src/a.py:{text})" in crit, text
         strict = _dr_write(tmp_path / "f.json", [{"file": "src/b.py", "line": 1, "summary": "ok"},
@@ -2752,7 +2755,7 @@ def test_fix_task_line_normalised_like_review_kit(tmp_path, capsys):
         code, err = _fix_main(_write_rows(tmp_path / "v.jsonl", [row]), out, capsys)
         assert code == 1 and "F1 (Zeile 1)" in err and "lines" in err, (bad, err)
     row = _verdict("F1", "src/a.py", "bestätigt", lines="L12 - L14")
-    crit = _criteria(ptt.fix_task_from_verdicts(_write_rows(tmp_path / "v.jsonl", [row]), tmp_path / "t2")
+    crit = _criteria(_fix_all(_write_rows(tmp_path / "v.jsonl", [row]), tmp_path / "t2")
                      .read_text(encoding="utf-8"))
     assert "(src/a.py:12-14)" in crit
 
@@ -2780,7 +2783,7 @@ def test_final_b_f1_finding_without_summary_key(tmp_path, capsys):
     code, err = _fix_main(lst, tmp_path / "tasks", capsys)
     assert code == 0, err
     assert _criteria((tmp_path / "tasks" / "fix-task.md").read_text(encoding="utf-8")) == (
-        "- Fund F1 (a.py:3): behoben und mit Test belegt\n  f")
+        "- Jetzt beheben — Fund F1 (a.py:3): roter Test, dann behoben — vom Nutzer freigegeben\n  f")
 
 
 def test_final_b_f2_brackets_in_path_are_a_file(tmp_path, capsys):
@@ -2834,11 +2837,11 @@ def test_final_b_f4_free_text_lines_pass_unchanged_in_old_forms(tmp_path, capsys
     row = _verdict("F1", "a.py", "bestätigt", lines="12, 14")
     code, err = _fix_main(_write_rows(tmp_path / "v.jsonl", [row]), tmp_path / "t1", capsys)
     assert code == 0, err
-    assert "- Fund F1 (a.py:12, 14): behoben" in _criteria((tmp_path / "t1" / "fix-task.md").read_text(encoding="utf-8"))
+    assert "- Jetzt beheben — Fund F1 (a.py:12, 14): roter Test, dann behoben" in _criteria((tmp_path / "t1" / "fix-task.md").read_text(encoding="utf-8"))
     lst = _fix_list(tmp_path / "l.json", [{"file": "a.py", "line": "12, 14", "summary": "S"}])
     code, err = _fix_main(lst, tmp_path / "t2", capsys)
     assert code == 0, err
-    assert "- Fund F1 (a.py:12, 14): behoben" in _criteria((tmp_path / "t2" / "fix-task.md").read_text(encoding="utf-8"))
+    assert "- Jetzt beheben — Fund F1 (a.py:12, 14): roter Test, dann behoben" in _criteria((tmp_path / "t2" / "fix-task.md").read_text(encoding="utf-8"))
     strict = _dr_write(tmp_path / "findings.json", [{"file": "a.py", "line": "12, 14", "summary": "S",
                                                       "failure_scenario": None, "sources": []}])
     code, err = _fix_main(strict, tmp_path / "t3", capsys)
@@ -2850,7 +2853,7 @@ def test_final_b_f5_numeric_verdict_id(tmp_path, capsys):
     row = _verdict(1, "a.py", "bestätigt", lines=12)
     code, err = _fix_main(_write_rows(tmp_path / "v.jsonl", [row]), tmp_path / "t1", capsys)
     assert code == 0, err
-    assert "- Fund 1 (a.py:12): behoben" in _criteria((tmp_path / "t1" / "fix-task.md").read_text(encoding="utf-8"))
+    assert "Fund 1 (a.py:12): roter Test, dann behoben" in _criteria((tmp_path / "t1" / "fix-task.md").read_text(encoding="utf-8"))
     code, err = _fix_main(_write_rows(tmp_path / "v.jsonl", [_verdict(True, "a.py", "bestätigt")]),
                           tmp_path / "t2", capsys)
     assert code == 1 and err.startswith("fix-task: Zeile 1: id "), err
@@ -2917,8 +2920,8 @@ def test_final_b_f9_identical_sources_rendered_once(tmp_path):
     findings = _dr_write(tmp_path / "findings.json", [
         {"file": "a.py", "line": 3, "summary": "s", "failure_scenario": "f", "packets": ["p1", "p2"],
          "reused_from": None, "sources": [{"packet": "p1", **src}, {"packet": "p2", **src}]}])
-    criteria = _criteria(ptt.fix_task_from_verdicts(findings, tmp_path / "tasks").read_text(encoding="utf-8"))
-    assert criteria == "- Fund F1 (a.py:3): behoben und mit Test belegt\n  - 3: s; f"
+    criteria = _criteria(_fix_all(findings, tmp_path / "tasks").read_text(encoding="utf-8"))
+    assert criteria == "- Jetzt beheben — Fund F1 (a.py:3): roter Test, dann behoben — vom Nutzer freigegeben\n  - 3: s; f"
 
 
 def test_final2_b_f1_added_lines_ignore_diff_inter_hunk_context(tmp_path):
@@ -2969,7 +2972,7 @@ def test_b_fix_task_skips_refuted(tmp_path):
     findings = _dr_write(tmp_path / "findings.json", [
         finding(1, "eins", "widerlegt"), finding(2, "zwei", "bestätigt"),
         finding(3, "drei", "unklar"), finding(4, "vier"), finding(5, "fünf", "widerlegt")])
-    text = ptt.fix_task_from_verdicts(findings, tmp_path / "tasks").read_text(encoding="utf-8")
+    text = _fix_all(findings, tmp_path / "tasks").read_text(encoding="utf-8")
     criteria = _criteria(text)
     assert "Fund F2 (src/a.py:2)" in criteria and "Fund F3 (src/a.py:3)" in criteria
     assert "Fund F4 (src/a.py:4)" in criteria
@@ -2978,11 +2981,11 @@ def test_b_fix_task_skips_refuted(tmp_path):
     assert ptt.FIX_STATUSES == ("bestätigt", "plausibel")
     # Ohne widerlegte Funde keine Zeile; sind alle widerlegt, gibt es nichts zu beheben.
     clean = _dr_write(tmp_path / "clean.json", [finding(1, "eins")])
-    assert "Weggelassen" not in ptt.fix_task_from_verdicts(
+    assert "Weggelassen" not in _fix_all(
         clean, tmp_path / "t2").read_text(encoding="utf-8")
     refuted = _dr_write(tmp_path / "refuted.json", [finding(1, "eins", "widerlegt")])
     try:
-        ptt.fix_task_from_verdicts(refuted, tmp_path / "t3")
+        _fix_all(refuted, tmp_path / "t3")
     except ptt.PlanParseError as exc:
         assert "widerlegt" in str(exc)
     else:
@@ -3478,7 +3481,252 @@ def test_fix_name_is_fixed_in_the_machine_block(tmp_path, monkeypatch):
     findings = tmp_path / "liste.json"
     findings.write_text(json.dumps([{"file": "src/a.py", "line": 3, "summary": "Fehler", "failure_scenario": "Ablauf"}]),
                         encoding="utf-8")
-    target = ptt.fix_task_from_verdicts(findings, tmp_path / "tasks")
+    target = ptt.fix_task_from_verdicts(findings, tmp_path / "tasks", accept=[1])
     block = ptt.parse_task_machine_block(target.read_text(encoding="utf-8"))
     assert block["name"] == "Fix-Funde" == ptt.FIX_NAME
     assert block["model"] in ptt.MODELS and "effort" in block and block["effort"] is None
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil D: fix-task ordnet über triage.py ein; quality_due am Prüfpunkt
+# --------------------------------------------------------------------------
+
+triage_mod = load_script("skills/subagent-dev/scripts/triage.py")
+
+
+def _fix_all(verdicts, out_dir):
+    """`fix-task` mit jedem Fund freigegeben: für Tests, die Format und Allowlist prüfen,
+    nicht die Einordnung. Funde ohne die Felder gehen sonst an den Nutzer (Regel 11)."""
+    numbers = [n for n, _, finding in ptt.triage_numbers(verdicts) if finding is not None]
+    return ptt.fix_task_from_verdicts(verdicts, out_dir, accept=numbers)
+
+
+def _fix_cli(verdicts, out_dir):
+    """`fix-task` über die Kommandozeile mit jedem Fund freigegeben (siehe `_fix_all`). Lässt
+    sich die Datei nicht lesen, läuft der Aufruf ohne `--accept` und meldet den Fehler selbst."""
+    try:
+        numbers = [n for n, _, finding in ptt.triage_numbers(verdicts) if finding is not None]
+    except Exception:
+        numbers = []
+    accept = ["--accept", ",".join(map(str, numbers))] if numbers else []
+    return ptt.main(["fix-task", "--verdicts", str(verdicts), "--out-dir", str(out_dir), *accept])
+
+
+def _triage_finding(n, **fields):
+    base = {"file": f"src/m{n}.py", "line": n, "summary": f"Fund {n}", "failure_scenario": f"Ablauf {n}",
+            "kind": "fehler", "spec_gap": False, "origin": "diff", "severe": False,
+            "id": f"01JE{n:022d}", "fingerprint": f"fehler|src/m{n}.py|f{n}", "evidence_level": "B",
+            "verdict": "bestätigt"}
+    base.update(fields)
+    return base
+
+
+SEVEN_FINDINGS = [
+    _triage_finding(1, kind="stil"),
+    _triage_finding(2, kind="regelverstoss", rule="ERR-01"),
+    _triage_finding(3, spec_gap=True),
+    _triage_finding(4, kind="struktur", rule="MOD-03"),
+    _triage_finding(5),
+    _triage_finding(6, verdict="unklar", evidence_level="C"),
+    _triage_finding(7, verdict="widerlegt", verdict_evidence="läuft nie so", evidence_level="C"),
+]
+
+
+def _seven(tmp_path):
+    path = tmp_path / "findings.json"
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-1"}, "findings": SEVEN_FINDINGS},
+                               ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def test_triage_classify_is_callable_as_fix_task_needs_it():
+    state = triage_mod.empty_state()
+    assert triage_mod.classify(_triage_finding(1, kind="regelverstoss", rule="ERR-01"), state)[:2] == ("jetzt beheben", 9)
+
+
+def test_triage_writes_triage_json_and_only_proven_findings_reach_the_fix_task(tmp_path):
+    out = tmp_path / "tasks"
+    target = ptt.fix_task_from_verdicts(_seven(tmp_path), out)
+    data = json.loads((out / "triage.json").read_text(encoding="utf-8"))
+    assert data["_meta"]["skill"] == "subagent-dev" and "fix-task --verdicts" in data["_meta"]["generated"]
+    assert data["fix_task"] == [2, 5]
+    assert [(row["number"], row["class"], row["rule"]) for row in data["findings"]] == [
+        (1, "nur Hinweis", 7), (2, "jetzt beheben", 9), (3, "entscheiden", 6), (4, "umbauen", 8),
+        (5, "Beleg zuerst", 10), (6, "nur Hinweis", 7), (7, "abgelehnt", 1)]
+    raw = (out / "triage.json").read_text(encoding="utf-8")
+    assert re.search(r'"fix_task":\s*\[\s*2,\s*5\s*\]', raw)
+    assert re.search(r'"class":\s*"entscheiden"', raw) and re.search(r'"class":\s*"umbauen"', raw)
+    text = target.read_text(encoding="utf-8")
+    assert ptt.parse_task_machine_block(text)["allowlist"] == ["src/m2.py", "src/m5.py"]
+    for absent in ("src/m1.py", "src/m3.py", "src/m4.py", "src/m6.py", "src/m7.py"):
+        assert absent not in text
+
+
+def test_triage_fix_task_separates_the_two_classes_with_their_own_criterion(tmp_path):
+    text = ptt.fix_task_from_verdicts(_seven(tmp_path), tmp_path / "tasks").read_text(encoding="utf-8")
+    now = text.index("- Jetzt beheben — Fund F2 (src/m2.py:2): behoben (Regel ERR-01), mit Test nur, wenn die Regel Verhalten betrifft")
+    proof = text.index("- Beleg zuerst — Fund F5 (src/m5.py:5): ein Versuch für einen roten Test; gelingt er, beheben, sonst nichts ändern und vorlegen")
+    assert now < proof
+    assert "### Code-Regeln" in text and "#### python" in text
+    assert "1 jetzt beheben, 1 Beleg zuerst, 1 entscheiden, 1 umbauen, 2 nur Hinweis, 1 abgelehnt" in text
+
+
+def test_triage_accept_and_decline_take_effect_and_persist(tmp_path):
+    out = tmp_path / "tasks"
+    path = _seven(tmp_path)
+    ptt.fix_task_from_verdicts(path, out, accept=[3], decline=[5])
+    data = json.loads((out / "triage.json").read_text(encoding="utf-8"))
+    assert data["fix_task"] == [2, 3]
+    text = (out / "fix-task.md").read_text(encoding="utf-8")
+    assert "Fund F3 (src/m3.py:3): roter Test, dann behoben — vom Nutzer freigegeben" in text
+    assert "--accept 3 --decline 5" in text.splitlines()[0]
+    ptt.fix_task_from_verdicts(path, out)
+    assert json.loads((out / "triage.json").read_text(encoding="utf-8"))["fix_task"] == [2, 3]
+    ledger = (out / "findings.jsonl").read_text(encoding="utf-8").splitlines()
+    assert json.loads(ledger[0])["_meta"]["skill"] == "subagent-dev" and len(ledger) == 1 + 2 * 7
+
+
+def test_triage_without_fixable_finding_exits_one_with_counts(tmp_path, capsys):
+    path = tmp_path / "findings.json"
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-1"},
+                                "findings": [SEVEN_FINDINGS[0], SEVEN_FINDINGS[2]]}), encoding="utf-8")
+    out = tmp_path / "tasks"
+    assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 1
+    err = capsys.readouterr().err
+    assert "keine Fix-Task" in err and "1 entscheiden, 1 nur Hinweis" in err
+    assert (out / "triage.json").is_file() and not (out / "fix-task.md").exists()
+
+
+def test_triage_code_review_list_and_verdicts_go_to_the_user(tmp_path):
+    lst = tmp_path / "liste.json"
+    lst.write_text(json.dumps([{"file": "src/a.py", "line": 3, "summary": "Fehler", "failure_scenario": "Ablauf"}]),
+                   encoding="utf-8")
+    with pytest.raises(ptt.PlanParseError, match="1 vorlegen"):
+        ptt.fix_task_from_verdicts(lst, tmp_path / "t1")
+    assert json.loads((tmp_path / "t1" / "triage.json").read_text(encoding="utf-8"))["findings"][0]["rule"] == 11
+    jl = tmp_path / "verdicts.jsonl"
+    jl.write_text('{"_meta": {"skill": "x"}}\n{"id": "V1", "status": "bestätigt", "path": "src/a.py", "lines": 3, "reason": "kaputt"}\n',
+                  encoding="utf-8")
+    with pytest.raises(ptt.PlanParseError, match="1 vorlegen"):
+        ptt.fix_task_from_verdicts(jl, tmp_path / "t2")
+    target = ptt.fix_task_from_verdicts(lst, tmp_path / "t1", accept=[1])
+    assert "vom Nutzer freigegeben" in target.read_text(encoding="utf-8")
+
+
+def test_triage_cli_flags_and_output(tmp_path, capsys):
+    out = tmp_path / "tasks"
+    assert ptt.main(["fix-task", "--verdicts", str(_seven(tmp_path)), "--out-dir", str(out), "--accept", "3,6"]) == 0
+    printed = capsys.readouterr().out
+    assert "Fix-Task geschrieben" in printed and "2 jetzt beheben" not in printed
+    assert "3 jetzt beheben, 1 Beleg zuerst" in printed
+    assert ptt.main(["fix-task", "--verdicts", str(_seven(tmp_path)), "--out-dir", str(out), "--accept", "drei"]) == 1
+    assert "--accept erwartet Nummern" in capsys.readouterr().err
+    assert ptt.main(["fix-task", "--verdicts", str(_seven(tmp_path)), "--out-dir", str(out), "--accept", "9"]) == 1
+    assert "--accept nennt 9" in capsys.readouterr().err
+
+
+def test_triage_missing_script_writes_no_fix_task(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ptt, "TRIAGE_SCRIPT", tmp_path / "fehlt" / "triage.py")
+    out = tmp_path / "tasks"
+    assert ptt.main(["fix-task", "--verdicts", str(_seven(tmp_path)), "--out-dir", str(out)]) == 1
+    assert "ungeprüft — Triage nicht verfügbar" in capsys.readouterr().err
+    assert not (out / "fix-task.md").exists() and not (out / "triage.json").exists()
+
+
+def test_triage_ledger_lies_next_to_the_cache_for_the_default_out_dir(tmp_path):
+    out = tmp_path / ".skills" / "cache" / "tasks"
+    ptt.fix_task_from_verdicts(_seven(tmp_path), out)
+    assert (tmp_path / ".skills" / "subagent-dev" / "findings.jsonl").is_file()
+    assert not (out / "findings.jsonl").exists()
+
+
+# --------------------------------------------------------------------------
+# Prüfpunkt Abschnitt 1 (Lauf 2026-12-06-200244-7be24aa-dukx): Funde 4 bis 12
+# --------------------------------------------------------------------------
+
+
+def test_cp1_f4_table_row_without_closing_pipe_keeps_its_last_cell():
+    table = ("## Modulschnitt\n\n| Modul | Zuständigkeit | Verboten |\n| --- | --- | --- |\n"
+             "| `src/a.py` | rechnet | kein SQL\n")
+    (module,) = ptt.parse_modulschnitt(table)
+    assert (module.path, module.responsibility, module.forbidden) == ("src/a.py", "rechnet", "kein SQL")
+
+
+def test_cp1_f5_f11_global_constraints_heading_is_line_anchored_in_parser_and_lint():
+    intro = "Der Abschnitt ## Global Constraints steht weiter unten.\n\n"
+    plan = WORK_PLAN_LAYOUT.replace("# Kapazität Plan\n\n", "# Kapazität Plan\n\n" + intro)
+    assert ptt.parse_plan(plan).global_constraints == "- Fehler als Ausnahme, nie als Rückgabewert."
+    without = plan.replace("\n## Global Constraints\n\n- Fehler als Ausnahme, nie als Rückgabewert.\n", "\n")
+    assert ptt.parse_plan(without).global_constraints == ""
+    task = [_schema2_task(1, [("Create", "src/a.py")])]
+    mentioned = _schema2_plan(task, constraints=None).replace("**Goal:** Ziel.", "**Goal:** siehe ## Global Constraints unten.")
+    assert any("Global Constraints" in m and "fehlt" in m for m in _schema2_messages(mentioned))
+
+
+def test_cp1_f6_empty_name_or_effort_line_is_reported_in_schema_two():
+    empty_name = _schema2_plan([_schema2_task(1, [("Create", "src/a.py")])]).replace(
+        "### Task 1: Schritt1 bauen\n\n", "### Task 1: Schritt1 bauen\n\n**Name:**\n**Effort:**\n")
+    messages = _schema2_messages(empty_name)
+    assert any(m.startswith("Task 1: **Name:**") for m in messages)
+    assert any(m.startswith("Task 1: **Effort:**") for m in messages)
+    task = ptt.parse_plan(empty_name).tasks[0]
+    assert ptt.task_name(task) == "T1-Schritt1" and ptt.task_effort(task) is None
+
+
+def test_cp1_f7_folder_in_the_allowlist_counts_as_code(tmp_path):
+    assert ptt.is_code_file("src/pkg/") and ptt.is_code_file("src\pkg\\")
+    text, state = ptt.rules_block(["src/pkg/", "README.md"], tmp_path / "rules.md")
+    assert state == "partial" and "#### core" in text and "ohne Sprachregeln: src/pkg/" in text
+
+
+def test_cp1_f8_rules_file_header_has_no_absolute_path(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    ptt.write_tasks(ptt.parse_plan(WORK_PLAN_LAYOUT), "plan.md", Path(".skills/cache/tasks"))
+    header = (tmp_path / ".skills/cache/tasks/rules-task-1.md").read_text(encoding="utf-8").splitlines()[0]
+    assert "--out .skills/cache/tasks/rules-task-1.md" in header.replace("\\", "/")
+    assert str(tmp_path) not in header and tmp_path.as_posix() not in header
+
+
+def test_cp1_f9_machine_block_is_the_last_json_fence(tmp_path):
+    fenced = WORK_PLAN_LAYOUT.replace(
+        "- Fehler als Ausnahme, nie als Rückgabewert.",
+        "- Fehler als Ausnahme, nie als Rückgabewert.\n- Format der Antwort:\n\n```json\n{\"ok\": true}\n```")
+    out_dir = tmp_path / "tasks"
+    result = ptt.write_tasks(ptt.parse_plan(fenced), "plan.md", out_dir)
+    text = result["task_files"][2].read_text(encoding="utf-8")
+    assert text.count("```json") == 2
+    assert ptt.parse_task_machine_block(text)["task_id"] == 2
+    assert ptt.escalate_task(out_dir, 2) == ("sonnet", "opus")
+    after = result["task_files"][2].read_text(encoding="utf-8")
+    assert after.count("```json") == 2 and ptt.parse_task_machine_block(after)["model"] == "opus"
+
+
+def test_cp1_f10_hotspot_line_without_reason_does_not_borrow_the_next_bullet():
+    constraints = "- Hotspot: `src/manager.py`\n- Fehler als Ausnahme.\n"
+    assert any("Hotspot" in m for m in _schema2_messages(_schema2_plan(HOTSPOT_TASKS, constraints=constraints)))
+
+
+def test_cp1_f12_hotspot_counts_one_file_written_in_different_spellings():
+    tasks = [
+        _schema2_task(1, [("Create", "src/manager.py")]),
+        _schema2_task(2, [("Modify", "./src/manager.py")]),
+        _schema2_task(3, [("Modify", "src\Manager.py")]),
+    ]
+    hotspot = [m for m in _schema2_messages(_schema2_plan(tasks)) if m.startswith("Plan: Hotspot")]
+    assert len(hotspot) == 1 and "3 Tasks" in hotspot[0] and "`src/manager.py`" in hotspot[0]
+
+
+def test_quality_due_only_at_group_and_final_checkpoints(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    tasks = repo / ".skills" / "cache" / "tasks"
+    tasks.mkdir(parents=True)
+    order = [{"id": n, "title": f"T{n}"} for n in (1, 2, 3, 4)]
+    checkpoints = [{"kind": "before", "task": 2, "profile": "checkpoint", "reasons": ["C1"]},
+                   {"kind": "group", "task": 3, "profile": "checkpoint", "reasons": ["C3"]},
+                   {"kind": "final", "task": None, "profile": "standard", "reasons": ["C4"]}]
+    (tasks / "gate.json").write_text(json.dumps({"tasks": order, "plan_order": order, "checkpoints": checkpoints}),
+                                     encoding="utf-8")
+    due = {n: ptt.checkpoint_status(repo, n, False)["quality_due"] for n in (1, 2, 3, 4)}
+    assert due == {1: False, 2: False, 3: True, 4: True}
+    assert ptt.QUALITY_KINDS == ("group", "final")
