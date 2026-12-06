@@ -29,11 +29,11 @@ Das verlangt diese Datei (G1); `verify` meldet den Abnehmer-Bruch (G2).
    python "${CLAUDE_SKILL_DIR}/scripts/plan_to_tasks.py" generate docs/superpowers/plans/<plan>.md
    ```
    Schreibt `.skills/cache/tasks/gate.json` (Verdikt, Begründung, je Task `model`,
-   `model_reason` und `consumers`, dazu `checkpoints`) und je Task eine Handoff-Datei.
+   `model_reason`, `consumers`, `name`, `effort` und `rules`, dazu `checkpoints`) und je Task eine Handoff-Datei mit Modulschnitt und Code-Regeln ihrer Dateien ([references/task-file.md](references/task-file.md)); bei `rules` `missing` oder `error` sagt die Übergabe „Code-Regeln ungeprüft — <Grund>“.
    Modell und Prüfpunkte rechnet das Skript über den ganzen Plan (Regeln M0–M3, C1–C5:
    [references/checkpoints.md](references/checkpoints.md)). Danach einmal
    `plan_to_tasks.py checkpoint init --base <commit-vor-der-ersten-Task>`. Sagt das Gate `sequential` und du verstehst nicht warum:
-   `plan_to_tasks.py lint <plan>` nennt pro Task den Grund für
+   `plan_to_tasks.py lint <plan> --out .skills/cache/tasks/lint.json` (Regeln für Pläne im Schema 2: [references/plan-lint.md](references/plan-lint.md)) nennt pro Task den Grund für
    `files_unknown`/`interfaces_unknown`, Prosa im Interfaces-Block, Platzhalter
    und fehlende Steps — und endet mit Exit 2, wenn der Plan gar nicht parst. `--tasks 3,4,5` beschränkt auf eine Teilmenge, z. B. die
    noch offenen Tasks eines laufenden Plans. Denselben Parser nutzt
@@ -47,8 +47,8 @@ Das verlangt diese Datei (G1); `verify` meldet den Abnehmer-Bruch (G2).
    - `sequential`/`no-delegate` → ein Agent nach dem anderen, oder Hauptkontext.
      Unter drei überlappungsfreien Paketen lohnt der Dispatch-Overhead nicht.
 4. **Dispatch:** Jeder Agent bekommt genau seine Task-Datei aus
-   `.skills/cache/tasks/task-<N>-<slug>.md` plus Worktree und läuft mit dem `model`
-   aus `gate.json` (Feld `model` des Agent-Werkzeugs) — nie mit der
+   `.skills/cache/tasks/task-<N>-<slug>.md` plus Worktree und läuft mit `description` = `name`, `model`
+   und, wenn genannt, `effort` aus `gate.json` (Felder des Agent-Werkzeugs; die Vertragsprüfung mit `description` `Vertrag-T<N>`; mit dem Hook aus [references/dispatch-hook.md](references/dispatch-hook.md) blockiert Claude Code eine Abweichung) — nie mit der
    Konversationshistorie, nie mit dem ganzen Plan. Siehe
    [references/task-file.md](references/task-file.md) für das Schema.
 5. **Abnahme je Task:**
@@ -64,17 +64,17 @@ Das verlangt diese Datei (G1); `verify` meldet den Abnehmer-Bruch (G2).
    höchstens `unverified`, nie `pass`.** Nach `pass` prüft ein Haiku-Agent den Vertrag
    ([references/contract-check.md](references/contract-check.md)) — das Ergebnis heißt
    „Vertrag geprüft", nie „reviewed". Fällt eins davon durch: Fix im selben Worktree,
-   höchstens zwei Runden; lief die Task mit Sonnet, ein Versuch mit Opus in frischem
+   höchstens zwei Runden; lief die Task mit Sonnet, ein Versuch mit Opus (über `plan_to_tasks.py escalate --task <N>`) in frischem
    Worktree; dann Eskalation an den Nutzer.
 6. **Merge und Prüfpunkt:** sequenziell nach Plan-Abhängigkeit, Tests nach jedem
    Merge, dann `plan_to_tasks.py checkpoint status --after-task <N>` (bei roten
    Gesamttests nach deren Behebung mit `--tests-red`). Nur wenn `due` wahr ist, läuft
-   deep-review über `range` mit dem `profile` aus `checkpoint.json` (`checkpoint` mit
+   deep-review über `range`, immer mit `--verify`, mit dem `profile` aus `checkpoint.json` (`checkpoint` mit
    `--soll-file`); ohne die Skill `/code-review --max-findings all <range>`, und die
    Übergabe sagt „Review ohne Abdeckungsnachweis". Funde (`findings.json` von deep-review,
-   im Ersatz die JSON-Liste von `/code-review`) → `fix-task`, Fix in frischem Worktree,
+   im Ersatz die JSON-Liste von `/code-review`) → `fix-task`, das jeden Fund in eine Klasse einordnet und nur „jetzt beheben“ und „Beleg zuerst“ übernimmt ([references/triage.md](references/triage.md)); die Übergabe nennt je Klasse die Zahl und legt „vorlegen“ und „entscheiden“ dem Nutzer vor; Fix in frischem Worktree,
    `verify`, Merge, Nachprüfung bis `HEAD` mit `--since <lauf>`, dann `checkpoint mark` je
-   Lauf ([references/checkpoints.md](references/checkpoints.md)); höchstens zwei
+   Lauf ([references/checkpoints.md](references/checkpoints.md)), bei `quality_due` danach ein Lauf mit `--focus quality --verify`; höchstens zwei
    Fix-Runden je Prüfpunkt, je Runde und Prüfpunkt eine Zeile über `plan_to_tasks.py log`.
    Zum Schluss der finale Prüfpunkt über `base..HEAD`. Ein Interface-Bruch zwischen zwei
    Paketen ist ein Gate-Fehler (Überlappung falsch beurteilt) — als Lesson im Plan

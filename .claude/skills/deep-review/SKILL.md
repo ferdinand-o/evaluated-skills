@@ -66,7 +66,7 @@ folgenden Befehle dasselbe `--repo`. Die Skill legt `.skills/cache/deep-review/`
    ```bash
    python "${CLAUDE_SKILL_DIR}/scripts/review_kit.py" merge --run <lauf>
    ```
-   Schreibt `findings.json`; Funde einer Datei bis drei Zeilen auseinander werden einer.
+   Schreibt `findings.json`; Funde einer Datei bis drei Zeilen auseinander mit gleichem `kind` und gleicher `rule` werden einer; `merge` setzt `id`, `fingerprint` und `evidence_level`.
 6. **Prüfen** (Profil `checkpoint` oder `--verify`): `verify --run <lauf>`, je Auftrag ein Prüfer
    (Sonnet) mit dem Schlüssel `key` des Funds im Objekt, `verdict --run <lauf> <datei>`, dann
    erneut `merge` (Einzelheiten: packets.md).
@@ -89,7 +89,7 @@ folgenden Befehle dasselbe `--repo`. Die Skill legt `.skills/cache/deep-review/`
 | --- | --- | --- |
 | Standard | `--profile standard --focus bugs` (beides Standard) | Normalfall |
 | Prüfpunkt aus subagent-dev | `--profile checkpoint --soll-file <datei>` | `--soll-file` ist Pflicht, nur Fokus `bugs`; das Soll schreibt `counterparts` in `packets/<id>.prompt.md`, von Hand hängst du nichts an |
-| Wartbarkeit, Qualität | `--focus quality` | keine Gegenstellen; Auftrag „Fassung 2" in review-brief.md |
+| Wartbarkeit, Qualität | `--focus quality` | Teilprüfungen Struktur, Kopplung, Duplizierung mit den Regel-IDs von code-standards, nur wo die Bedingung am Diff zutrifft ([parts.md](references/parts.md)); sonst „keine Teilprüfung fällig"; ohne code-standards Auftrag „Fassung 2" in review-brief.md |
 | Sicherheit | `--focus security` | ein Paket `s1` über alles, ohne Stufe: `/security-review` (`--tool security-review`) nur, wenn sein Umfang dem Plan entspricht (review-brief.md, „Fokus security"); sonst Review ohne `/security-review` im Hauptkontext, `--tool "Review ohne /security-review"` |
 | Pfad statt Bereich | `--path <pfad>[,…]` | Stand der Pfade am Ziel, jede Zeile als neu; nicht mit `--since`/`--split-at` (packets.md) |
 | Folgelauf nach einem Fix | neuer `plan` mit `--since <lauf>` | Funde unveränderter Dateien werden übernommen |
@@ -105,7 +105,7 @@ die Zahl der Funde und die Abdeckung `<covered>/<total>` aus `audit.json`. Lief 
 
 `--max-findings all` bleibt nach dem Lauf als Wahl des Nutzers gesetzt. Zurück geht es mit
 `/code-review --max-findings default`; auch das sagt die Übergabe. deep-review behebt nichts:
-im Profil `checkpoint` behebt subagent-dev die Funde über `fix-task`, sonst nennt die
+im Profil `checkpoint` ordnet subagent-dev die Funde über `fix-task` in Klassen ein und behebt nur belegte (je Fund `kind` und `spec_gap`, review-brief.md), sonst nennt die
 Übergabe debug-ledger für Funde mit unklarer Ursache und test-first für den Regressionstest.
 
 ## Contract

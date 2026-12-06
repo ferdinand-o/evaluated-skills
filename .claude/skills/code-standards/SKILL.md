@@ -29,13 +29,15 @@ Aufrufe mit `python "$C" …` aus der Wurzel des geprüften Repos, oder mit dess
    python "$C" rules --files <pfad>… [--out <datei>]
    ```
    Schreibt `.skills/cache/code-standards/rules.md`: `## core`, je Sprache der Pfade ein
-   Abschnitt, `## tests`, wenn ein Pfad ein Test ist. Der Block geht unverändert in den Auftrag.
+   Abschnitt, `## tests`, wenn ein Pfad ein Test ist. Die Regelzeilen gehen unverändert in den
+   Auftrag; subagent-dev setzt sie so in jede Task-Datei und ändert nur die Gliederung.
 3. **Prüfen:**
    ```bash
-   python "$C" check [--diff <rev>] [--paths <pfad>…]
+   python "$C" check [--diff <rev>] [--paths <pfad>…] [--out <datei>]
    ```
    Schreibt `.skills/cache/code-standards/report.json` und eine Zusammenfassung. `--diff HEAD~1`
    prüft den letzten Commit; nur der Diff-Modus meldet neue Unterdrückungen (CS-SUPPRESS).
+   Mit `--out <datei>` entsteht nur diese Datei, kein Cache; so holt deep-review Messwerte.
 4. **Antwort nach Exit-Code** — mit der Check-ID je Befund (`CS-…`) und dem Pfad des Berichts:
    - 0, alle Prüfungen `aktiv`: „konform“ — mit der Zahl der Dateien anderer Endung, die
      ungeprüft blieben, wenn es welche gibt.
@@ -99,12 +101,14 @@ in den Prüfbefehl eines Repos trägt sie setup-repo ein.
 
 - **`/code-review`** und **deep-review** — urteilen über Fehler in einem Diff, deep-review in
   Paketen für große Bereiche. code-standards zählt gegen Grenzwerte und liefert Regeln; es
-  urteilt nicht über Korrektheit, Zuschnitt oder Duplizierung.
+  urteilt nicht über Korrektheit, Zuschnitt oder Duplizierung. deep-review nimmt im Fokus
+  `quality` die Regel-IDs und Messwerte von hier (`rules`, `check --out`).
 - **setup-repo** — trägt Linter und `check` in den Prüfbefehl, in CLAUDE.md und die Regeln
   eines Repos ein. Diese Skill liefert dafür nur die Bausteine.
 - **architecture-map** — Importgraph, Zyklen, Schichten (MOD-02). Hier nicht geprüft.
 - **testing-strategy** — welche Tests ein Repo braucht. `references/tests.md` regelt nur die
   Form von Testcode.
-- **subagent-dev** und **work-plan** — Plan und Task-Dateien. Der Regelblock aus `rules` ist
-  für deren Aufträge gedacht; eingebaut wird er dort.
+- **subagent-dev** und **work-plan** — Plan und Task-Dateien. Den Regelblock aus `rules`
+  schreibt subagent-dev (`generate`) in jede Task-Datei mit einer Code-Datei; work-plan
+  nennt im Plan nur die Konventionen des Repos.
 - **`/simplify`** — räumt Code auf. Diese Skill ändert keinen.
