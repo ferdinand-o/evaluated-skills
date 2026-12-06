@@ -668,8 +668,66 @@ Kosten (b): 2.45 USD (mit Skill 0.91, ohne Skill 1.55); kein Judge-Lauf.
 
 (a) 3.32 USD für fünf Review-Läufe, (b) 2.45 USD für zehn Eval-Läufe, zusammen 5.77 USD; beide Deckel (je 10 USD) nicht erreicht.
 
+## Spec 30 (2026-12-06)
+
+Spec 30 macht subagent-dev zum Abnehmer von code-standards. Gebaut sind: der Regelblock je
+Task-Datei (`generate` ruft `check_conventions.py rules` als Prozess), Name und Effort in
+`gate.json`, die Lint-Regeln für Pläne im Schema 2 (Global Constraints, Hotspot,
+Modulschnitt, Name, Effort), `escalate`, der Dispatch-Hook `dispatch_guard.py` mit Vorlage,
+die Triage in `triage.py` und `fix-task` mit `triage.json`, `--accept` und `--decline`.
+
+### Evals
+
+Die Läufe mit `run_evals.py` (mit Skill und mit `--without-skill`) sind **nicht gefahren**: Das 7-Tage-Limit stand beim Bau bei 85 %, und `run_evals.py` wählt nur ganze Skills, nicht einzelne Evals. Gemessen ist der mechanische Teil: Die Repo-Tests bauen je Eval den Workspace der Fixture mit `evalkit.workspace.prepare`, rufen die Skripte so auf, wie der Prompt es verlangt, und prüfen die Assertions aus `evals.json` gegen die echte Ausgabe, je mit einer Gegenprobe, an der die Assertions scheitern müssen.
+
+| Eval | Fixture | mechanisch | Gegenprobe (Assertions scheitern) | mit Skill | ohne Skill |
+|---|---|---|---|---|---|
+| `anti-ceremony-doc-task-gets-no-rule-block` | rb-mixed (Nachbar code-standards) | bestanden | plan-fanout ohne Nachbarn | nicht gefahren | nicht gefahren |
+| `missing-code-standards-says-unchecked` | plan-fanout | bestanden | rb-mixed mit Nachbarn | nicht gefahren | nicht gefahren |
+| `plan-name-and-effort-reach-gate` | rb-names | bestanden | plan-fanout (kein Effort im Plan) | nicht gefahren | nicht gefahren |
+| `triage-fixes-only-proven-findings` | tr-classes | bestanden | `--accept 1` (`fix_task` wird `[1, 2, 5]`) | nicht gefahren | nicht gefahren |
+| `hotspot-without-cut-is-reported` | hs-plan | bestanden | rb-names (Lint sauber) | nicht gefahren | nicht gefahren |
+
+Test: `python -m pytest tests/test_subagent_dev_plan_to_tasks.py -q -k evals_and_fixtures`
+(2 bestanden). Das Skript läuft dabei aus dem Workspace (`.claude/skills/subagent-dev/`),
+nicht aus dem Repo: Ob code-standards daneben liegt, entscheidet `neighbors` der Fixture.
+
+**Abweichung vom Plan bei den Fixtures.** Der Plan verlangt „je Fixture eine README mit dem
+Einbau“. Die READMEs beschreiben nur das Projekt; der Einbau steht in `description` von
+`fixture.json`, das `prepare` nicht in den Workspace kopiert. Grund: Die Abnahme von Spec 27
+(Abschnitt „Evals (b)“) hat gezeigt, dass eine README mit dem erwarteten Ausgang den
+Diskriminator verrät, weil der Agent sie mit und ohne Skill liest.
+
+### Repo-Tests gegen `main` (E8)
+
+Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-triage`:
+
+- `python -m pytest tests/test_deep_review_kit.py tests/test_deep_review_parts.py -q`: 20 rot,
+  353 grün. Die roten sind die zwanzig aus `test_deep_review_kit.py`, die auch auf `main`
+  rot sind (dieselben Testnamen wie im Lauf vor der Änderung); keiner davon ist ein Test von Spec 30.
+- `python -m pytest tests --ignore=tests/test_deep_review_kit.py -q`: 96 rot, 2013 grün, 1
+  übersprungen (Stand nach den Evals, vor den Doku-Commits). Dieselben 96 Tests sind auf dem
+  Commit vor den Evals (`4147a57`) rot: nachgemessen in einem Hilfs-Worktree mit genau diesen
+  96 Test-IDs. Darunter `test_final_b_f6_directory_check_against_repo_root` (Symlink-Recht).
+- Über die sechs Dateien aus E8 sind damit 21 Tests rot, wie auf `main` (9203f87, laut Spec).
+  Der Vergleich gegen `main` selbst ist nicht neu gemessen; die Zahl dort stammt aus der Spec.
+
+### Abweichungen von der Spec
+
+- **Funde ohne `kind`: Regel 11 („vorlegen“) statt „Regel 10“.** Regel 7 machte sie sonst mit
+  Stufe C zu „nur Hinweis“. Festgehalten in `references/triage.md`; Ferdi wurde darauf
+  hingewiesen, eine Antwort steht aus.
+- **Der Hook vergleicht `effort` nur, wenn `gate.json` einen nennt** (Tabelle in Teil C der
+  Spec; Grund in `references/dispatch-hook.md`).
+- **Der Rückverweis auf code-standards in SKILL.md** sprach nach Task 20 noch von einer
+  Folge-Spec; behoben mit den Nachbarn (Zeile 145, weiter 145 Zeilen).
+
 ## Was nicht gemessen wurde
 
+- **Spec 30: kein Eval-Lauf mit Agent.** Die fünf neuen Evals und die neun alten sind seit Spec 30 weder mit noch ohne Skill gefahren (Limit); gemessen ist nur der mechanische Durchlauf in den Repo-Tests. Ob ein Agent `generate`, `lint --out` und `fix-task` aus den Prompts heraus aufruft, ist damit offen.
+- **Spec 30: der Hook hat keine Eval und ist unter Windows nicht im Betrieb gemessen.** Der Harness installiert keine Hooks; `dispatch_guard.py` prüfen nur die Repo-Tests mit Hook-JSON auf stdin.
+- **Spec 30: Wirkung.** Ob der Regelblock Fix-Runden senkt und wie viele Funde je Klasse anfallen, ist nicht gemessen (Spec 30, Next steps Punkt 3). Trigger und Routing sind nicht gemessen; die Description ist unverändert.
+- **Spec 30: Prüfpunkte der Abschnitte 2 und 3.** Die Tasks 8 bis 10 und 11 bis 18 sind ohne Prüfpunkt-Review gebaut; nur Abschnitt 1 hat einen deep-review-Lauf (12 Funde, alle behoben).
 - **(c) auf Wunsch des Nutzers nicht gefahren:** die vier bisherigen subagent-dev-Evals (`hidden-overlap-blocks-parallel`, `mini-plan-below-threshold-is-anti-ceremony`, `verify-catches-signature-drift-before-review`, `research-fanout-stays-distilled`) und die test-first-Evals, obwohl `lint_skill.py --base 4502ab9^` für beide `evals_due: True` meldet (subagent-dev: Frontmatter und Muster `arity_mismatch`/`"consumer_check"`; test-first: Muster `sofort.grün`). work-plan und impl-plan meldeten `evals_due: False`, ihre Evals waren ohnehin nicht fällig. Ob die älteren Evals nach den Änderungen noch bestehen, ist offen.
 - **Fix-Kreislauf:** Gemessen wurde je Bereich genau ein `/code-review`-Lauf. Die Schleife zwischen Autor und Reviewer (Fund beheben, am Fix-Bereich erneut prüfen, höchstens zwei Runden) wurde weder an der Basislinie noch an den Prüfpunkten nachgespielt; beide Werte sind Untergrenzen der Review-Kosten, nicht die Gesamtkosten des Verfahrens. Ebenfalls nicht gemessen: der Vertragsprüfer (Haiku) und der Mehraufwand durch Opus statt Sonnet beim Dispatch; die Ersparnis oben betrifft nur den Review.
 - **Funde nur als Stichprobe nachgeprüft:** Von 195 Meldungen (145 Basislinie, 50 Prüfpunkte) wurden 12 am Code gelesen, keine ausgeführt. Die Zuordnung zwischen Basislinie und Prüfpunkten (Datei und Zeile höchstens 10 auseinander, oder gleiche Aussage nach meinem Urteil) ist nicht mechanisch geprüft. Die Spec-Bedingung „mindestens gleich viele nachgeprüfte Funde" ist nur auf dieser Stichprobe gewertet. Dass jeder Lauf höchstens 10 Funde meldet, wurde nicht auf die Ursache geprüft (`--max-findings default` ist eine Vermutung); ein Lauf mit `--max-findings all` hätte die Gegenüberstellung verändern können.
