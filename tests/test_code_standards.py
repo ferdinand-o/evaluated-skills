@@ -668,3 +668,38 @@ def test_repo_option_with_equals_stays_out_of_the_header(tmp_path):
     assert cc.main([f"--repo={tmp_path}", "rules", "--files", "a.py"]) == 0
     head = (tmp_path / ".skills/cache/code-standards/rules.md").read_text(encoding="utf-8").splitlines()[0]
     assert head.endswith("check_conventions.py rules --files a.py -->")
+
+
+def test_check_out_writes_only_the_named_file(tmp_path):
+    repo = _repo(tmp_path / "repo", {"src/util.py": "def add(a, b):\n    return a + b\n"})
+    target = tmp_path / "lauf" / "metrics.json"
+    code = cc.main(["--repo", str(repo), "check", "--paths", "src/util.py", "--out", str(target)])
+    assert code == 0
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["_meta"]["skill"] == "code-standards" and "--out" in data["_meta"]["generated"]
+    assert data["files_checked"] == 1
+    assert not (repo / ".skills").exists()
+
+
+def test_check_out_leaves_an_existing_report_alone(tmp_path, capsys):
+    repo = _repo(tmp_path / "repo", {"src/util.py": "def add(a, b):\n    return a + b\n"})
+    assert cc.main(["--repo", str(repo), "check"]) == 0
+    report = repo / ".skills/cache/code-standards/report.json"
+    before = report.read_bytes()
+    capsys.readouterr()
+    assert cc.main(["--repo", str(repo), "check", "--paths", "src/util.py", "--out", "metrics.json"]) == 0
+    assert report.read_bytes() == before
+    assert (repo / "metrics.json").is_file()
+    assert "Bericht: metrics.json" in capsys.readouterr().out
+
+
+def test_check_out_keeps_the_exit_code_of_a_finding(tmp_path):
+    limit = cc.load_config(tmp_path).limits["docstring_lines"]
+    repo = _repo(tmp_path / "repo", {"src/doc.py": _docstring_source(limit + 1)})
+    with_out = cc.main(["--repo", str(repo), "check", "--out", str(tmp_path / "m.json")])
+    assert with_out == cc.main(["--repo", str(repo), "check"]) == 1
+
+
+def test_check_out_report_target_names_cache_without_out():
+    args = cc.build_parser().parse_args(["check"])
+    assert cc.report_target(args).as_posix() == ".skills/cache/code-standards/report.json"

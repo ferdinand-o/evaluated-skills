@@ -30,6 +30,7 @@ from pathlib import Path
 # `python scripts/sync_skills.py`.
 PROJECT_SKILLS = [
     "architecture-map",
+    "code-standards",
     "debug-ledger",
     "decide",
     "deep-review",

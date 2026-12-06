@@ -740,18 +740,35 @@ def _counts_as_finding(item: Item, state: str, added: dict | None, path: str) ->
     return bool(added[path].intersection(item.lines))
 
 
-def run_check(repo: Path, paths: list[str] | None, diff_rev: str | None, command: str | None = None) -> tuple[dict, int, list[str]]:
-    """`check` ausführen: Bericht schreiben, (Bericht, Exit-Code, Zeilen für stdout) liefern."""
+def report_target(args: argparse.Namespace) -> Path:
+    """Wohin `check` den Bericht schreibt: mit `--out` dorthin, sonst in den Cache (relativ zum Repo)."""
+    out = getattr(args, "out", None)
+    return Path(out) if out else Path(CACHE_DIR / "report.json")
+
+
+def run_check(repo: Path, paths: list[str] | None, diff_rev: str | None, command: str | None = None,
+              out: str | None = None) -> tuple[dict, int, list[str]]:
+    """`check` ausführen: Bericht schreiben, (Bericht, Exit-Code, Zeilen für stdout) liefern.
+
+    Mit `out` entsteht nur diese Datei: kein Cache-Ordner, und ein Bericht des Nutzers
+    unter dem Cache bleibt, wie er ist.
+    """
     repo = Path(repo)
     report, code = build_report(repo, paths, diff_rev, command or f"{SCRIPT_CMD} check")
-    created = ensure_cache(repo)
-    _write_json(repo / CACHE_DIR / "report.json", report)
-    lines = [created] if created else []
-    lines.extend(summary_lines(report, code))
+    lines = []
+    if out is None:
+        created = ensure_cache(repo)
+        lines.extend([created] if created else [])
+        target = repo / CACHE_DIR / "report.json"
+    else:
+        target = repo / out
+    _write_json(target, report)
+    shown = target.relative_to(repo).as_posix() if target.is_relative_to(repo) else str(target)
+    lines.extend(summary_lines(report, code, shown))
     return report, code, lines
 
 
-def summary_lines(report: dict, code: int) -> list[str]:
+def summary_lines(report: dict, code: int, target: str | None = None) -> list[str]:
     lines = [f"code-standards check — Modus {report['mode']}, Konfiguration: {report['config']}"]
     reasons: dict[str, int] = {}
     for entry in report["unchecked"]:
@@ -778,7 +795,7 @@ def summary_lines(report: dict, code: int) -> list[str]:
                      "(`baseline --lower` übernimmt den Stand)")
     for check in report["can_activate"]:
         lines.append(f"{check}: Zählung null in allen Dateien — kann aktiv geschaltet werden")
-    lines.append(f"Bericht: {(CACHE_DIR / 'report.json').as_posix()}")
+    lines.append(f"Bericht: {target or (CACHE_DIR / 'report.json').as_posix()}")
     old = sum(finding["state"] == "bereinigung" for finding in report["findings"])
     states = report["states"]
     off = sorted(check for check, state in states.items() if state == "aus")
@@ -870,6 +887,7 @@ def build_parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="Zählprüfungen ausführen und report.json schreiben")
     check.add_argument("--diff", metavar="REV")
     check.add_argument("--paths", nargs="+")
+    check.add_argument("--out", metavar="DATEI", help="Bericht nur dorthin schreiben, kein Cache")
     baseline = commands.add_parser("baseline", help="Zählungen für die Bereinigung festhalten")
     baseline.add_argument("--lower", action="store_true")
     commands.add_parser("init", help="Konfiguration aus der Vorlage anlegen")
@@ -894,7 +912,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "rules":
             lines = write_rules(repo, args.files, args.out, command)
         elif args.command == "check":
-            _, code, lines = run_check(repo, args.paths, args.diff, command)
+            out = str(report_target(args)) if args.out else None
+            _, code, lines = run_check(repo, args.paths, args.diff, command, out)
         elif args.command == "baseline":
             lines = write_baseline(repo, args.lower, command)
         else:
