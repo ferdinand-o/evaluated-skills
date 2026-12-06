@@ -1634,6 +1634,7 @@ def _cmd_checkpoint(args: argparse.Namespace) -> int:
 FIX_STATUSES = ("bestätigt", "plausibel")
 FIX_REFUTED = "widerlegt"   # `verdict` eines Funds in findings.json von deep-review (Spec 28): fällt weg
 FIX_TASK_NAME = "fix-task.md"
+FIX_NAME = "Fix-Funde"   # `description` des Dispatchs der Fix-Task; der Hook liest dafür ihren Maschinenblock
 FIX_LINE_RE = re.compile(r"\s*[Ll]?(\d+)(?:\s*(?:-|–|bis)\s*[Ll]?(\d+))?\s*")  # wie LINE_TEXT_RE in review_kit.py
 FIX_DRIVE_RE = re.compile(r"[A-Za-z]:(/|$)")   # `C:/…`, `C:` — `a:notes.md` ist ein Dateiname
 
@@ -1974,8 +1975,64 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str) -> Pa
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / FIX_TASK_NAME
     rules = rules_block(paths, out_dir / "rules-fix-task.md")
-    target.write_text(render_task_file(task, doc, str(verdicts_path), [], model, command, rules=rules), encoding="utf-8")
+    target.write_text(render_task_file(task, doc, str(verdicts_path), [], model, command, rules=rules, name=FIX_NAME),
+                      encoding="utf-8")
     return target
+
+
+class EscalateError(ValueError):
+    """`escalate` kann das Modell nicht anheben (höchstes Modell, unbekannte Task, kein gate.json)."""
+
+
+def escalate_task(tasks_dir: Path | str, task_id: int) -> tuple[str, str]:
+    """Das nächsthöhere Modell für eine Task in `gate.json` und ihrer Task-Datei setzen;
+    liefert `(alt, neu)`. So bleibt `gate.json` die eine Quelle für den Dispatch, und der
+    Hook braucht keine Ausnahme für die Eskalation (Spec 30, Teil C). Geschrieben wird erst,
+    wenn beide Dateien gelesen und geändert sind."""
+    tasks_dir = Path(tasks_dir)
+    gate_path = tasks_dir / "gate.json"
+    try:
+        gate = _read_json(gate_path)
+    except (OSError, ValueError) as exc:
+        raise EscalateError(f"{gate_path} nicht lesbar: {exc}") from exc
+    if not isinstance(gate, dict) or not isinstance(gate.get("tasks"), list):
+        raise EscalateError(f"{gate_path} fehlt oder hat keine Tasks — erst `generate <plan>`")
+    entry = next((t for t in gate["tasks"] if isinstance(t, dict) and t.get("id") == task_id), None)
+    if entry is None:
+        raise EscalateError(f"Task {task_id} steht nicht in {gate_path} — erst `generate <plan>`")
+    old = entry.get("model")
+    if old not in MODELS:
+        raise EscalateError(f"Task {task_id}: Modell {old!r} ist keines von {', '.join(MODELS)}")
+    # MODELS steht stärkstes Modell zuerst.
+    if MODELS.index(old) == 0:
+        raise EscalateError(f"Task {task_id} läuft schon mit dem höchsten Modell ({old}) — nicht weiter anheben, vorlegen")
+    new, reason = MODELS[MODELS.index(old) - 1], f"Eskalation nach {old}"
+    task_files = sorted(tasks_dir.glob(f"task-{task_id}-*.md"))
+    if len(task_files) != 1:
+        raise EscalateError(f"Task {task_id}: {len(task_files)} Task-Dateien unter {tasks_dir} — erst `generate <plan>`")
+    text = task_files[0].read_text(encoding="utf-8")
+    try:
+        block = parse_task_machine_block(text)
+    except (PlanParseError, ValueError) as exc:
+        raise EscalateError(f"{task_files[0]}: Maschinenblock nicht lesbar: {exc}") from exc
+    block["model"] = new
+    block_json = json.dumps(block, indent=2, ensure_ascii=False)
+    text = re.sub(r"```json\n.*?\n```", lambda _: f"```json\n{block_json}\n```", text, count=1, flags=re.DOTALL)
+    text = re.sub(r"^- Modell: `[^`]*` — .*$", lambda _: f"- Modell: `{new}` — {reason}", text, count=1, flags=re.MULTILINE)
+    entry["model"], entry["model_reason"] = new, reason
+    task_files[0].write_text(text, encoding="utf-8")
+    _write_json(gate_path, gate)
+    return old, new
+
+
+def _cmd_escalate(args: argparse.Namespace) -> int:
+    try:
+        old, new = escalate_task(args.out_dir, args.task)
+    except EscalateError as exc:
+        print(f"escalate: {exc}", file=sys.stderr)
+        return 1
+    print(f"Task {args.task}: {old} → {new} (gate.json und Task-Datei)")
+    return 0
 
 
 def _cmd_fix_task(args: argparse.Namespace) -> int:
@@ -2920,6 +2977,11 @@ def main(argv: list[str] | None = None) -> int:
     fix.add_argument("--verdicts", required=True, help="findings.json (Spec 26, deep-review merge), verdicts.jsonl (Spec 26) oder JSON-Liste von /code-review-Funden")
     fix.add_argument("--out-dir", default=str(TASKS_DIR))
     fix.set_defaults(func=_cmd_fix_task)
+
+    esc = sub.add_parser("escalate", help="Das nächsthöhere Modell für eine Task in gate.json und ihrer Task-Datei setzen")
+    esc.add_argument("--task", type=int, required=True, help="Task-ID")
+    esc.add_argument("--out-dir", default=str(TASKS_DIR))
+    esc.set_defaults(func=_cmd_escalate)
 
     log = sub.add_parser("log", help="Eine Zeile je Runde oder Prüfpunkt an .skills/subagent-dev/runlog.jsonl anhängen")
     log.add_argument("--repo", type=Path, default=Path("."), help="Repo-Wurzel; Ablage unter .skills/subagent-dev/")

@@ -3423,3 +3423,62 @@ def test_schema2_lint_json_carries_the_hotspot_message(tmp_path):
     out = tmp_path / "lint.json"
     assert ptt.main(["lint", str(plan_path), "--out", str(out)]) == 1
     assert re.search(r'"message":\s*"Hotspot[^"]*src/manager\.py', out.read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil C: escalate und der feste Name der Fix-Task
+# --------------------------------------------------------------------------
+
+
+def _escalation_setup(tmp_path):
+    out_dir = tmp_path / "tasks"
+    doc = ptt.parse_plan(WORK_PLAN_LAYOUT)
+    assert ptt.task_name(doc.tasks[1]) == "T2-Log"
+    result = ptt.write_tasks(doc, "plan.md", out_dir)
+    return out_dir, result["task_files"]
+
+
+def test_escalate_raises_the_model_in_gate_and_task_file(tmp_path):
+    out_dir, files = _escalation_setup(tmp_path)
+    assert ptt.escalate_task(out_dir, 2) == ("sonnet", "opus")
+    gate = json.loads((out_dir / "gate.json").read_text(encoding="utf-8"))
+    second = gate["tasks"][1]
+    assert (second["model"], second["model_reason"]) == ("opus", "Eskalation nach sonnet")
+    assert list(second)[-4:] == ["consumers", "name", "effort", "rules"]
+    text = files[2].read_text(encoding="utf-8")
+    assert ptt.parse_task_machine_block(text)["model"] == "opus"
+    assert "- Modell: `opus` — Eskalation nach sonnet" in text and "- Modell: `sonnet`" not in text
+    assert gate["tasks"][0]["model"] == "opus" and gate["tasks"][0]["model_reason"] == "Plan"
+
+
+def test_escalate_at_the_highest_model_changes_nothing(tmp_path, capsys):
+    out_dir, files = _escalation_setup(tmp_path)
+    before = (out_dir / "gate.json").read_bytes(), files[1].read_bytes()
+    assert ptt.main(["escalate", "--task", "1", "--out-dir", str(out_dir)]) == 1
+    assert "höchste" in capsys.readouterr().err
+    assert ((out_dir / "gate.json").read_bytes(), files[1].read_bytes()) == before
+
+
+def test_escalate_unknown_task_and_missing_gate_exit_one(tmp_path, capsys):
+    out_dir, _ = _escalation_setup(tmp_path)
+    assert ptt.main(["escalate", "--task", "9", "--out-dir", str(out_dir)]) == 1
+    assert "Task 9" in capsys.readouterr().err
+    assert ptt.main(["escalate", "--task", "1", "--out-dir", str(tmp_path / "leer")]) == 1
+    assert "generate" in capsys.readouterr().err
+
+
+def test_escalate_cli_reports_old_and_new_model(tmp_path, capsys):
+    out_dir, _ = _escalation_setup(tmp_path)
+    assert ptt.main(["escalate", "--task", "2", "--out-dir", str(out_dir)]) == 0
+    assert "sonnet → opus" in capsys.readouterr().out
+
+
+def test_fix_name_is_fixed_in_the_machine_block(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    findings = tmp_path / "liste.json"
+    findings.write_text(json.dumps([{"file": "src/a.py", "line": 3, "summary": "Fehler", "failure_scenario": "Ablauf"}]),
+                        encoding="utf-8")
+    target = ptt.fix_task_from_verdicts(findings, tmp_path / "tasks")
+    block = ptt.parse_task_machine_block(target.read_text(encoding="utf-8"))
+    assert block["name"] == "Fix-Funde" == ptt.FIX_NAME
+    assert block["model"] in ptt.MODELS and "effort" in block and block["effort"] is None
