@@ -31,6 +31,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import textwrap
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -863,13 +864,93 @@ def _header(command: str) -> str:
     return f"<!-- skill: subagent-dev | schema: {SCHEMA_VERSION} | generated: {command} -->"
 
 
+# Endungen, die keine Code-Datei sind (Spec 30, Teil A) — eine Festlegung ohne Messung.
+# Welche Sprachregeln zu einer Endung gehören, entscheidet code-standards.
+NON_CODE_SUFFIXES = (".md", ".rst", ".txt", ".csv", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", "")
+CODE_STANDARDS_SCRIPT = Path(__file__).resolve().parent.parent.parent / "code-standards" / "scripts" / "check_conventions.py"
+RULES_TIMEOUT_SECONDS = 60
+RULES_NONE_TEXT = "keine — keine Code-Datei in der Allowlist"
+RULES_MISSING_TEXT = "ungeprüft — code-standards fehlt"
+RULES_UNKNOWN_PREFIX = "Ohne Sprachregeln (Endung nicht unterstützt): "
+
+
+def is_code_file(path: str) -> bool:
+    return PurePosixPath(path.replace("\\", "/")).suffix.lower() not in NON_CODE_SUFFIXES
+
+
+def _rules_error(reason: str) -> tuple[str, str]:
+    return f"ungeprüft — code-standards: {' '.join(reason.split()) or 'ohne Meldung'}", "error"
+
+
+def rules_block(files: list[str], out_path: Path | str | None) -> tuple[str, str]:
+    """Der Text unter `### Code-Regeln` und die Lage (`none`, `ok`, `partial`, `missing`, `error`).
+
+    Die Regeln holt `check_conventions.py rules` als Prozess aus dem Nachbarordner
+    code-standards; die Regelzeilen stehen wörtlich. `out_path` ist die Datei, die
+    `rules` schreibt; ohne Angabe eine temporäre.
+    """
+    code_files = [path for path in files if is_code_file(path)]
+    if not code_files:
+        return RULES_NONE_TEXT, "none"
+    if not CODE_STANDARDS_SCRIPT.is_file():
+        return RULES_MISSING_TEXT, "missing"
+    with tempfile.TemporaryDirectory() as scratch:
+        target = Path(out_path).resolve() if out_path is not None else Path(scratch) / "rules.md"
+        try:
+            done = subprocess.run(
+                [sys.executable, str(CODE_STANDARDS_SCRIPT), "rules", "--files", *code_files, "--out", str(target)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=RULES_TIMEOUT_SECONDS,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return _rules_error(str(exc))
+        if done.returncode != 0:
+            return _rules_error(done.stderr or done.stdout)
+        try:
+            written = target.read_text(encoding="utf-8")
+        except OSError as exc:
+            return _rules_error(str(exc))
+    lines = [line for line in written.splitlines() if not line.startswith("<!--")]
+    text = "\n".join("##" + line if line.startswith("## ") else line for line in lines).strip("\n")
+    unknown = [line[len(RULES_UNKNOWN_PREFIX):] for line in done.stdout.splitlines()
+               if line.startswith(RULES_UNKNOWN_PREFIX)]
+    if unknown:
+        return f"{text}\n\nohne Sprachregeln: {', '.join(unknown)}", "partial"
+    return text, "ok"
+
+
+def _module_lines(allowlist: list[str], modules: list[Module]) -> str:
+    """Die Zeilen des Modulschnitts, deren Modul eine Datei der Allowlist enthält."""
+    lines = []
+    for module in modules:
+        parts = _normalize_parts(module.path)
+        if not parts or not any(_normalize_parts(path)[:len(parts)] == parts for path in allowlist):
+            continue
+        line = f"- `{module.path}` — Zuständigkeit: {module.responsibility or '(fehlt)'}; verboten: {module.forbidden or '(fehlt)'}"
+        if module.interface:
+            line += f"; Schnittstelle: {module.interface}"
+        if module.dependencies:
+            line += f"; Abhängigkeiten: {module.dependencies}"
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def render_task_file(task: PlanTask, doc: PlanDoc, plan_path: str,
-                     consumers: list[dict], model: tuple[str, str], command: str | None = None) -> str:
+                     consumers: list[dict], model: tuple[str, str], command: str | None = None,
+                     *, rules: tuple[str, str] | None = None, name: str | None = None) -> str:
     """`consumers`: Abnehmer dieser Task, `model`: `(model, model_reason)` — beides aus
     dem ganzen Plan (`write_tasks`); `doc` kann gefiltert sein und taugt dafür nicht.
-    `command` ersetzt den Aufruf in der Kopfzeile (Fix-Task)."""
+    `command` ersetzt den Aufruf in der Kopfzeile (Fix-Task). `rules` ist das Ergebnis
+    von `rules_block` für die Allowlist; ohne Angabe wird es hier geholt. `name`
+    ersetzt den Namen aus dem Plan (Fix-Task)."""
     model, model_reason = model
     allowlist = [f.path for f in task.files]
+    rules_text, rules_state = rules if rules is not None else rules_block(allowlist, None)
+    name, effort = name or task_name(task), task_effort(task)
+    constraints_md = doc.global_constraints or "(keine im Plan gefunden)"
+    module_md = _module_lines(allowlist, doc.modules)
+    if module_md:
+        constraints_md += f"\n\n### Modulschnitt\n\n{module_md}"
+    constraints_md += f"\n\n### Code-Regeln\n\n{rules_text}"
     produces = [s for s in extract_symbols(task.produces) if s[0] != "file"]
     others = [f"Task {t.id} – {t.title}" for t in doc.tasks if t.id != task.id]
 
@@ -893,6 +974,9 @@ def render_task_file(task: PlanTask, doc: PlanDoc, plan_path: str,
         "produces": [{"kind": k, "name": n, "arity": a} for k, n, a in produces],
         "model": model,
         "consumers": consumers,
+        "name": name,
+        "effort": effort,
+        "rules": rules_state,
     }
 
     return (
@@ -905,10 +989,12 @@ def render_task_file(task: PlanTask, doc: PlanDoc, plan_path: str,
         f"- Consumes: {task.consumes or '(nichts Neues)'}\n"
         f"- Produces: {task.produces or '(nichts Neues)'}\n\n"
         f"## Modell und Abnehmer\n\n"
+        f"- Name: `{name}`\n"
         f"- Modell: `{model}` — {model_reason}\n"
+        f"- Effort: {f'`{effort}`' if effort else 'keiner'}\n"
         f"- Abnehmer: {consumers_md}\n\n"
         f"## Akzeptanzkriterien\n\n{steps_md}\n\n"
-        f"## Global Constraints\n\n{doc.global_constraints or '(keine im Plan gefunden)'}\n\n"
+        f"## Global Constraints\n\n{constraints_md}\n\n"
         f"## Nicht-Ziele\n\n"
         f"Alles außerhalb der Datei-Allowlist oben. Andere Tasks dieses Plans "
         f"gehören nicht hierher:\n\n{others_md}\n\n"
@@ -941,9 +1027,11 @@ def write_tasks(doc: PlanDoc, plan_path: str, out_dir: Path, only: set[int] | No
     # Reihenfolge des ganzen Plans für `checkpoint status` — auch wenn `tasks` gefiltert ist.
     plan_order = [{"id": t.id, "title": t.title} for t in doc.tasks]
     if only is not None:
-        doc = PlanDoc(global_constraints=doc.global_constraints, tasks=[t for t in doc.tasks if t.id in only])
+        doc = PlanDoc(global_constraints=doc.global_constraints, tasks=[t for t in doc.tasks if t.id in only],
+                      modules=doc.modules)
         overlap = build_overlap_graph(doc.tasks)
         gate = gate_verdict(doc.tasks, overlap)
+    rules = {t.id: rules_block([f.path for f in t.files], out_dir / f"rules-task-{t.id}.md") for t in doc.tasks}
 
     gate_payload = {
         "_meta": {
@@ -957,6 +1045,7 @@ def write_tasks(doc: PlanDoc, plan_path: str, out_dir: Path, only: set[int] | No
                 "id": t.id, "title": t.title, "files": [f.path for f in t.files],
                 "files_unknown": t.files_unknown, "interfaces_unknown": t.interfaces_unknown,
                 "model": models[t.id][0], "model_reason": models[t.id][1], "consumers": consumers[t.id],
+                "name": task_name(t), "effort": task_effort(t), "rules": rules[t.id][1],
             }
             for t in doc.tasks
         ],
@@ -972,12 +1061,13 @@ def write_tasks(doc: PlanDoc, plan_path: str, out_dir: Path, only: set[int] | No
 
     task_files: dict[int, Path] = {}
     for task in doc.tasks:
-        rendered = render_task_file(task, doc, plan_path, consumers[task.id], models[task.id])
+        rendered = render_task_file(task, doc, plan_path, consumers[task.id], models[task.id], rules=rules[task.id])
         target = out_dir / f"task-{task.id}-{_slug(task.title)}.md"
         target.write_text(rendered, encoding="utf-8")
         task_files[task.id] = target
 
-    return {"gate": gate, "task_files": task_files, "models": models, "checkpoints": checkpoints}
+    return {"gate": gate, "task_files": task_files, "models": models, "checkpoints": checkpoints,
+            "rules": {tid: state for tid, (_, state) in rules.items()}}
 
 
 # --------------------------------------------------------------------------
@@ -1295,7 +1385,8 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     if gate.parallel_group:
         print(f"Parallel-Gruppe: Tasks {gate.parallel_group}")
     for tid in result["task_files"]:
-        print(f"Task {tid}: {result['models'][tid][0]} ({result['models'][tid][1]})")
+        print(f"Task {tid}: {result['models'][tid][0]} ({result['models'][tid][1]}); "
+              f"Code-Regeln: {result['rules'][tid]}")
     for cp in result["checkpoints"]:
         print(f"Prüfpunkt {cp['kind']} {cp['task'] if cp['task'] is not None else '-'} [{cp['profile']}]: "
               + "; ".join(cp["reasons"]))
@@ -1882,7 +1973,8 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str) -> Pa
     command = f"python skills/subagent-dev/scripts/plan_to_tasks.py fix-task --verdicts {shlex.quote(str(verdicts_path))}"
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / FIX_TASK_NAME
-    target.write_text(render_task_file(task, doc, str(verdicts_path), [], model, command), encoding="utf-8")
+    rules = rules_block(paths, out_dir / "rules-fix-task.md")
+    target.write_text(render_task_file(task, doc, str(verdicts_path), [], model, command, rules=rules), encoding="utf-8")
     return target
 
 

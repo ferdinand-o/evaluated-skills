@@ -1,4 +1,5 @@
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -1346,7 +1347,7 @@ def test_task_file_keeps_step_text():
         "- Step 4: Commit."
     )
     block = ptt.parse_task_machine_block(rendered)
-    assert set(block) == {"task_id", "plan", "allowlist", "produces", "model", "consumers"}
+    assert set(block) == {"task_id", "plan", "allowlist", "produces", "model", "consumers", "name", "effort", "rules"}
 
 
 # --------------------------------------------------------------------------
@@ -1594,8 +1595,9 @@ def test_gate_json_keys_backward_compatible(tmp_path):
                               "reasoning", "components", "checkpoints", "plan_order"]
         assert gate["_meta"]["schema"] == 1 and gate["plan"] == plan_path
         for task, (tid, title, files) in zip(gate["tasks"], want["tasks"], strict=True):
+            # Spec 30: neue Schlüssel stehen hinter `consumers`, die alten behalten ihre Reihenfolge.
             assert list(task) == ["id", "title", "files", "files_unknown", "interfaces_unknown",
-                                  "model", "model_reason", "consumers"]
+                                  "model", "model_reason", "consumers", "name", "effort", "rules"]
             assert [task["id"], task["title"], task["files"]] == [tid, title, files]
             assert task["files_unknown"] is False and task["interfaces_unknown"] is False
         for key in ("overlap", "verdict", "parallel_group", "components"):
@@ -3156,3 +3158,143 @@ def test_modulschnitt_file_belongs_to_the_longest_matching_module():
     assert ptt.module_for("src\Other.py", modules).path == "src/"
     assert ptt.module_for("srcx/a.py", modules) is None
     assert ptt.module_for("tests/test_capacity.py", modules) is None
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil A: Regelblock, Modulschnitt, Name und Effort in Task-Datei und gate.json
+# --------------------------------------------------------------------------
+
+
+def _fake_rules_script(tmp_path, body):
+    script = tmp_path / "fake-code-standards" / "scripts" / "check_conventions.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(body, encoding="utf-8")
+    return script
+
+
+def test_rules_block_consumes_parser_helpers_as_generate_does():
+    plan = WORK_PLAN_LAYOUT.replace("### Task 1:", MODULE_TABLE + "### Task 1:")
+    doc = ptt.parse_plan(plan)
+    assert ptt.task_name(doc.tasks[0]) == "T1-Parser"
+    assert [m.path for m in ptt.parse_modulschnitt(plan)][0] == "src/capacity.py"
+
+
+def test_rules_block_without_code_file_is_none(tmp_path):
+    text, state = ptt.rules_block(["docs/a.md", "Makefile", "data/x.json"], tmp_path / "rules.md")
+    assert state == "none" and text == "keine — keine Code-Datei in der Allowlist"
+    assert not (tmp_path / "rules.md").exists()
+
+
+def test_rules_block_ok_carries_rule_lines_verbatim(tmp_path):
+    text, state = ptt.rules_block(["src/a.py", "README.md"], tmp_path / "rules.md")
+    assert state == "ok"
+    assert "#### core" in text and "#### python" in text
+    assert "<!--" not in text and "\n## " not in text and not text.startswith("## ")
+    written = (tmp_path / "rules.md").read_text(encoding="utf-8")
+    rule_lines = [line for line in written.splitlines() if line.startswith("- **")]
+    assert rule_lines and all(line in text.splitlines() for line in rule_lines)
+    assert any(line.startswith("- **ERR-01**") for line in rule_lines)
+    assert "ohne Sprachregeln" not in text
+
+
+def test_rules_block_partial_names_files_without_language_rules(tmp_path):
+    text, state = ptt.rules_block(["src/a.py", "tool.xyz"], tmp_path / "rules.md")
+    assert state == "partial"
+    assert text.rstrip().splitlines()[-1] == "ohne Sprachregeln: tool.xyz"
+    assert "#### python" in text
+
+
+def test_rules_block_missing_code_standards_says_unchecked(tmp_path, monkeypatch):
+    monkeypatch.setattr(ptt, "CODE_STANDARDS_SCRIPT", tmp_path / "gibt-es-nicht" / "check_conventions.py")
+    text, state = ptt.rules_block(["src/a.py"], tmp_path / "rules.md")
+    assert (text, state) == ("ungeprüft — code-standards fehlt", "missing")
+
+
+def test_rules_block_error_carries_stderr(tmp_path, monkeypatch):
+    script = _fake_rules_script(tmp_path, "import sys\nsys.stderr.write('Fehler: kaputt\\n')\nsys.exit(2)\n")
+    monkeypatch.setattr(ptt, "CODE_STANDARDS_SCRIPT", script)
+    text, state = ptt.rules_block(["src/a.py"], tmp_path / "rules.md")
+    assert state == "error" and text == "ungeprüft — code-standards: Fehler: kaputt"
+
+
+def test_non_code_suffixes_follow_the_spec():
+    assert set(ptt.NON_CODE_SUFFIXES) == {".md", ".rst", ".txt", ".csv", ".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ""}
+    assert ptt.is_code_file("src/a.py") and ptt.is_code_file("web/page.html") and ptt.is_code_file("db/x.sql")
+    assert not ptt.is_code_file("README.MD") and not ptt.is_code_file("Makefile")
+
+
+def _generated(tmp_path, plan):
+    out_dir = tmp_path / "tasks"
+    doc = ptt.parse_plan(plan)
+    result = ptt.write_tasks(doc, "plan.md", out_dir)
+    gate = json.loads((out_dir / "gate.json").read_text(encoding="utf-8"))
+    files = {tid: path.read_text(encoding="utf-8") for tid, path in result["task_files"].items()}
+    return result, gate, files, out_dir
+
+
+def test_rules_block_in_task_file_has_three_parts_in_order(tmp_path):
+    plan = WORK_PLAN_LAYOUT.replace("### Task 1:", MODULE_TABLE + "### Task 1:")
+    result, gate, files, out_dir = _generated(tmp_path, plan)
+    code_task = files[1]
+    constraints = code_task.split("## Global Constraints\n", 1)[1].split("\n## Nicht-Ziele", 1)[0]
+    plan_text = constraints.index("- Fehler als Ausnahme, nie als Rückgabewert.")
+    cut = constraints.index("### Modulschnitt")
+    rules = constraints.index("### Code-Regeln")
+    assert plan_text < cut < rules
+    module_lines = constraints[cut:rules]
+    assert "`src/capacity.py`" in module_lines and "kein SQL" in module_lines and "rechnet freie Plätze" in module_lines
+    assert "`src/`" in module_lines and "src/store/" not in module_lines
+    assert "#### python" in constraints[rules:] and "**ERR-01**" in constraints[rules:]
+    assert (out_dir / "rules-task-1.md").is_file() and not (out_dir / "rules-task-2.md").exists()
+    assert result["rules"] == {1: "ok", 2: "none"}
+
+
+def test_rules_block_doc_task_gets_no_rules_and_no_cut(tmp_path):
+    plan = WORK_PLAN_LAYOUT.replace("### Task 1:", MODULE_TABLE + "### Task 1:")
+    _, _, files, _ = _generated(tmp_path, plan)
+    assert "keine — keine Code-Datei in der Allowlist" in files[2]
+    assert "### Modulschnitt" not in files[2] and "**ERR-01**" not in files[2]
+
+
+def test_rules_block_keeps_seven_sections_and_the_file_name(tmp_path):
+    result, _, files, _ = _generated(tmp_path, WORK_PLAN_LAYOUT)
+    sections = [line for line in files[1].splitlines() if line.startswith("## ")]
+    assert sections == ["## Ziel", "## Datei-Allowlist", "## Interfaces", "## Modell und Abnehmer",
+                        "## Akzeptanzkriterien", "## Global Constraints", "## Nicht-Ziele"]
+    assert result["task_files"][1].name == "task-1-parser-fuer-sessions.md" or result["task_files"][1].name.startswith("task-1-")
+    assert "### Modulschnitt" not in files[1]
+
+
+def test_gate_name_effort_and_rules_stand_behind_consumers(tmp_path):
+    _, gate, files, out_dir = _generated(tmp_path, WORK_PLAN_LAYOUT)
+    first, second = gate["tasks"]
+    assert list(first)[-4:] == ["consumers", "name", "effort", "rules"]
+    assert (first["name"], first["effort"], first["rules"]) == ("T1-Parser", "high", "ok")
+    assert (second["name"], second["effort"], second["rules"]) == ("T2-Log", None, "none")
+    raw = (out_dir / "gate.json").read_text(encoding="utf-8")
+    assert re.search(r'"model": "opus",\s*"model_reason": "Plan"', raw)
+    block = ptt.parse_task_machine_block(files[1])
+    assert (block["name"], block["effort"], block["rules"]) == ("T1-Parser", "high", "ok")
+    assert list(block)[:6] == ["task_id", "plan", "allowlist", "produces", "model", "consumers"]
+    assert "- Name: `T1-Parser`" in files[1] and "- Effort: `high`" in files[1]
+    assert "- Effort: keiner" in files[2]
+
+
+def test_gate_name_filter_keeps_the_module_cut(tmp_path):
+    plan = WORK_PLAN_LAYOUT.replace("### Task 1:", MODULE_TABLE + "### Task 1:")
+    out_dir = tmp_path / "tasks"
+    result = ptt.write_tasks(ptt.parse_plan(plan), "plan.md", out_dir, only={1})
+    assert "### Modulschnitt" in result["task_files"][1].read_text(encoding="utf-8")
+
+
+def test_rules_block_generate_names_the_state_and_exits_zero_when_missing(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(ptt, "CODE_STANDARDS_SCRIPT", tmp_path / "gibt-es-nicht" / "check_conventions.py")
+    plan_path = tmp_path / "plan.md"
+    plan_path.write_text(WORK_PLAN_LAYOUT, encoding="utf-8")
+    code = ptt.main(["generate", str(plan_path), "--out-dir", str(tmp_path / "tasks")])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Code-Regeln: missing" in out and "Code-Regeln: none" in out
+    task_file = next((tmp_path / "tasks").glob("task-1-*.md")).read_text(encoding="utf-8")
+    assert "ungeprüft — code-standards fehlt" in task_file
+    assert re.search(r'"rules":\s*"missing"', (tmp_path / "tasks" / "gate.json").read_text(encoding="utf-8"))
