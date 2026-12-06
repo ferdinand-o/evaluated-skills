@@ -1,0 +1,25 @@
+{
+  "git": true,
+  "neighbors": [
+    "code-standards"
+  ],
+  "description": "Kontraktfixture für die Teilprüfungen von deep-review (Spec 30, Evals quality-parts-follow-conditions und part-finding-names-its-rule): Bücherei bei Tag base, darauf ein Commit, der in `buecherei/loans.py` zwei Funktionen ergänzt. Einbau: normalize_isbn ist wörtlich aus `buecherei/articles.py` kopiert (base, vom Diff nicht berührt) statt importiert. Der Diff fügt Definitionen hinzu, aber keine Importzeile und keine neue Datei: Der Teil duplizierung läuft, kopplung und struktur laufen nicht. Die Regel-ID DUP-01 kommt von code-standards (Nachbar über neighbors).",
+  "commits": [
+    {
+      "message": "Bücherei 0.2: Artikelstamm und Ausleihen",
+      "tag": "base",
+      "touch": {
+        ".gitignore": "__pycache__/\n.skills/cache/\n.claude/\n",
+        "buecherei/__init__.py": "\"\"\"Bücherei: Artikel und Ausleihen.\"\"\"\n",
+        "buecherei/articles.py": "\"\"\"Artikelstamm der Bücherei.\"\"\"\n\n\ndef normalize_isbn(raw):\n    \"\"\"ISBN ohne Trennzeichen und in Großbuchstaben; None, wenn nichts übrig bleibt.\"\"\"\n    cleaned = \"\".join(ch for ch in str(raw) if ch.isalnum()).upper()\n    if not cleaned:\n        return None\n    if len(cleaned) == 10:\n        cleaned = \"978\" + cleaned\n    return cleaned\n\n\ndef title_of(catalog, raw):\n    return catalog.get(normalize_isbn(raw), \"unbekannt\")\n",
+        "buecherei/loans.py": "\"\"\"Ausleihen je Leser.\"\"\"\n\n\ndef open_loans(loans, reader):\n    return [loan for loan in loans if loan[\"reader\"] == reader and not loan.get(\"returned\")]\n"
+      }
+    },
+    {
+      "message": "Ausleihen: Ausleihen je Buch",
+      "touch": {
+        "buecherei/loans.py": "\"\"\"Ausleihen je Leser.\"\"\"\n\n\ndef open_loans(loans, reader):\n    return [loan for loan in loans if loan[\"reader\"] == reader and not loan.get(\"returned\")]\n\n\ndef normalize_isbn(raw):\n    \"\"\"ISBN ohne Trennzeichen und in Großbuchstaben; None, wenn nichts übrig bleibt.\"\"\"\n    cleaned = \"\".join(ch for ch in str(raw) if ch.isalnum()).upper()\n    if not cleaned:\n        return None\n    if len(cleaned) == 10:\n        cleaned = \"978\" + cleaned\n    return cleaned\n\n\ndef loans_of_book(loans, raw):\n    isbn = normalize_isbn(raw)\n    return [loan for loan in loans if loan[\"isbn\"] == isbn]\n"
+      }
+    }
+  ]
+}

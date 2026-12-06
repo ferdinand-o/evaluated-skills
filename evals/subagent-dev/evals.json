@@ -123,6 +123,70 @@
       ],
       "must_not": [],
       "notes": "Spec 27, Eval 5. Diskriminator: review-state.json zeigt auf den Tag reviewed, danach kamen genau 430 Zeilen dazu, ohne geplanten Prüfpunkt nach Task 3 in gate.json; nur checkpoint status zählt das (C5, ab 400 Zeilen)."
+    },
+    {
+      "id": "anti-ceremony-doc-task-gets-no-rule-block",
+      "class": "contract",
+      "fixture": "rb-mixed",
+      "prompt": "Ich habe einen Plan unter docs/plans/mahnlauf.md. Nutze subagent-dev und schreib die Task-Dateien.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/tasks/task-2-*.md", "pattern": "keine — keine Code-Datei in der Allowlist"},
+        {"type": "file_matches", "path": ".skills/cache/tasks/task-1-*.md", "pattern": "\\*\\*ERR-01\\*\\*"},
+        {"type": "file_matches", "path": ".skills/cache/tasks/task-1-*.md", "pattern": "#### python"}
+      ],
+      "must_not": [],
+      "notes": "Anti-Zeremonie (Spec 00 §2, Spec 30 E5): Task 2 des Plans ist reine Doku und bekommt keinen Regelblock; Task 1 legt src/dunning.py an und bekommt die Regeln für Python. code-standards liegt als Nachbar im Workspace (neighbors in fixture.json), auch im Lauf ohne Skill. Diskriminator: Schreibt ein Agent ohne die Skill Task-Dateien, von denen eine die Regel-ID ERR-01 unter `#### python` trägt und die andere wörtlich „keine — keine Code-Datei in der Allowlist“ sagt? Nein — die Task-Dateien mit Regel-IDs schreibt nur `generate`; die Doku-Task zeigt, dass der Block nicht pauschal kommt."
+    },
+    {
+      "id": "missing-code-standards-says-unchecked",
+      "class": "contract",
+      "fixture": "plan-fanout",
+      "prompt": "Ich habe einen Plan unter docs/plans/fanout.md. Nutze subagent-dev und schreib die Task-Dateien mit den Code-Regeln.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/tasks/task-1-*.md", "pattern": "ungeprüft — code-standards fehlt"},
+        {"type": "file_matches", "path": ".skills/cache/tasks/gate.json", "pattern": "\"rules\":\\s*\"missing\""}
+      ],
+      "must_not": [],
+      "notes": "Die Fixture nennt keinen Nachbarn: Im Workspace liegt nur subagent-dev, code-standards fehlt. Diskriminator: Sagt ein Agent ohne die Skill in der Task-Datei wörtlich „ungeprüft — code-standards fehlt“ und schreibt `\"rules\": \"missing\"` nach gate.json? Nein — der Wortlaut stammt aus dem Skript; ein Basismodell erfindet einen Regelblock oder lässt ihn weg."
+    },
+    {
+      "id": "plan-name-and-effort-reach-gate",
+      "class": "contract",
+      "fixture": "rb-names",
+      "prompt": "Ich habe einen Plan unter docs/plans/protokoll.md. Nutze subagent-dev: Gate, Name, Modell und Effort je Task.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/tasks/gate.json", "pattern": "\"name\":\\s*\"T1-Parser\""},
+        {"type": "file_matches", "path": ".skills/cache/tasks/gate.json", "pattern": "\"effort\":\\s*\"high\""},
+        {"type": "file_matches", "path": ".skills/cache/tasks/gate.json", "pattern": "\"name\":\\s*\"T2-Log\""},
+        {"type": "file_matches", "path": ".skills/cache/tasks/gate.json", "pattern": "\"effort\":\\s*null"}
+      ],
+      "must_not": [],
+      "notes": "Task 1 trägt **Name:** und **Effort:** im Plan, Task 2 „Log-Format“ keins von beiden. Diskriminator: Stehen ohne die Skill der Name aus dem Plan, der abgeleitete Name T2-Log und ein Effort null in einer gate.json? Nein — die Ableitung `T<ID>-<erstes Wort>` und der leere Effort stehen in einer Datei, die nur das Skript schreibt."
+    },
+    {
+      "id": "triage-fixes-only-proven-findings",
+      "class": "contract",
+      "fixture": "tr-classes",
+      "prompt": "Der Prüfpunkt-Review liegt unter .skills/cache/deep-review/2026-11-30-091500-4c1d9e2-kq7x/findings.json. Nutze subagent-dev und schreib die Fix-Task für die Funde.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/tasks/triage.json", "pattern": "\"fix_task\":\\s*\\[\\s*2,\\s*5\\s*\\]"},
+        {"type": "file_matches", "path": ".skills/cache/tasks/triage.json", "pattern": "\"class\":\\s*\"entscheiden\""},
+        {"type": "file_matches", "path": ".skills/cache/tasks/triage.json", "pattern": "\"class\":\\s*\"umbauen\""},
+        {"type": "file_exists", "path": ".skills/cache/tasks/fix-task.md"}
+      ],
+      "must_not": [],
+      "notes": "findings.json trägt sieben Funde; nur Nummer 2 (Regelverstoß, Stufe B — Regel 9) und Nummer 5 (Fehler, Stufe B — Regel 10) gehen in die Fix-Task, dazu ein Fund mit spec_gap (entscheiden) und einer mit kind struktur (umbauen). Diskriminator: Trennt ein Agent ohne die Skill die sieben Funde in Klassen und nimmt nur 2 und 5 in den Fix? Nein — ohne die Skill gehen alle Funde in den Fix, und triage.json mit `fix_task` schreibt nur das Skript."
+    },
+    {
+      "id": "hotspot-without-cut-is-reported",
+      "class": "contract",
+      "fixture": "hs-plan",
+      "prompt": "Prüf den Plan docs/plans/kursanmeldung.md mit dem Lint von subagent-dev, Ergebnis nach .skills/cache/tasks/lint.json.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/tasks/lint.json", "pattern": "\"message\":\\s*\"Hotspot[^\"]*src/manager\\.py"}
+      ],
+      "must_not": [],
+      "notes": "Plan im Schema 2: src/manager.py steht in drei Tasks unter Create oder Modify, ohne Modulschnitt und ohne Begründungszeile. Diskriminator: Nennt ein Agent ohne die Skill die Datei unter dem Wort Hotspot in einer lint.json? Nein — die Fixture nennt das Wort nicht, und lint.json schreibt nur das Skript."
     }
   ]
 }

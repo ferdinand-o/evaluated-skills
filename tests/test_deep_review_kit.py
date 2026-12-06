@@ -5433,6 +5433,9 @@ EVAL_RUNS = {
     "path-review-has-plan-and-audit": ("dr-delphi", ["--path", "Query.pas,Tree.pas"], "/code-review"),
     "typescript-throw-gets-counterpart": ("dr-ts", [], "/code-review"),
 }
+# Spec 30: Fund-Felder aus `merge` und die Teil-Pakete des Fokus quality.
+SPEC30_EVAL_IDS = ["findings-carry-kind-and-ulid", "quality-parts-follow-conditions",
+                   "part-finding-names-its-rule"]
 # Fixtures aus Spec 26 und Spec 28: geänderte Zeilen von base..HEAD (untere, obere Grenze).
 NEW_FIXTURES = {"dr-split": (400, 500), "dr-contract": (1, 99), "dr-delphi": (1, 99),
                 "dr-bigfile": (1200, 1400), "dr-ts": (1, 99)}
@@ -5477,7 +5480,8 @@ def test_evals_and_fixtures(tmp_path, capsys):
 
     kit = _kit()
     evals = load_evals(EVALS_PATH)
-    assert [ev.id for ev in evals] == EVAL_IDS
+    assert [ev.id for ev in evals] == EVAL_IDS + SPEC30_EVAL_IDS
+    evals = evals[:len(EVAL_IDS)]  # die drei von Spec 30: test_evals_and_fixtures_spec30
     for ev in evals:
         assert ev.eval_class == "contract" and ev.fixture == EVAL_RUNS[ev.id][0], ev.id
         assert "Diskriminator" in ev.notes, ev.id
@@ -10058,3 +10062,104 @@ def test_quality_parts_prompt_of_a_bug_packet_asks_for_kind_and_spec_gap(tmp_pat
     prompt = (_run_path(root, plan) / "packets" / "p1.prompt.md").read_text(encoding="utf-8")
     assert '"kind": "fehler", "spec_gap": false' in prompt
     assert "`kind` ist je Fund Pflicht" in prompt and "`spec_gap` ist je Fund Pflicht" in prompt
+
+
+# --- Spec 30, Task 19: Evals und Fixtures ---------------------------------------------------
+
+def _eval_plan(kit, root, capsys, *plan_args):
+    """`plan` über die Kommandozeile im Workspace; Rückgabe: Lauf-ID und Laufordner."""
+    capsys.readouterr()
+    assert _cli(kit, root, "plan", *plan_args) == 0
+    first = capsys.readouterr().out.splitlines()[0]
+    assert first.startswith("Lauf: "), first
+    run = first.removeprefix("Lauf: ")
+    return run, root / ".skills/cache/deep-review" / run
+
+
+def test_evals_and_fixtures_spec30(tmp_path, capsys):
+    from evalkit.assertions import check
+    from evalkit.schema import load_evals
+
+    kit = _kit()
+    by_id = {ev.id: ev for ev in load_evals(EVALS_PATH)}
+    new = [by_id[i] for i in SPEC30_EVAL_IDS]
+    assert [(ev.eval_class, ev.fixture) for ev in new] == [
+        ("behavior", "dr-seeded"), ("contract", "dr-parts"), ("behavior", "dr-parts")]
+    # Die zwei behavior-Evals hängen an einem Fund des Reviewers; die Notes sagen das.
+    assert all("Diskriminator" in ev.notes for ev in new)
+    assert all("übersehener Fund" in ev.notes for ev in new if ev.eval_class == "behavior")
+
+    def oks(ev, ws):
+        return [check(assertion, ws.root, ws.baseline).ok for assertion in ev.must]
+
+    # dr-parts: Git mit Tag base, code-standards als Nachbar, README ohne Hinweis auf den Einbau.
+    fixture = FIXTURES / "dr-parts"
+    meta = _manifest(fixture)
+    assert meta["git"] is True and meta["neighbors"] == ["code-standards"] and len(meta["commits"]) == 2
+    assert meta["commits"][0]["tag"] == "base" and "tag" not in meta["commits"][1]
+    assert sorted(p.name for p in fixture.iterdir()) == ["README.md", "fixture.json"]
+    skills = REPO_ROOT / "skills"
+    ws = prepare(tmp_path / "parts", None, fixture, skills_root=skills, tested="deep-review")
+    assert (ws.root / ".claude" / "skills" / "code-standards" / "SKILL.md").is_file()
+    diff = git(ws.root, "diff", "base..HEAD")
+    changed = git(ws.root, "diff", "--name-status", "base..HEAD").split()
+    assert changed == ["M", "buecherei/loans.py"]
+    sources = "".join(text for commit in meta["commits"] for text in commit["touch"].values())
+    assert not GIVEAWAYS.search(sources + (fixture / "README.md").read_text(encoding="utf-8"))
+    assert not re.search(r"^[+-]\s*(import|from)\b", diff, re.M)
+
+    def function_text(path, name):
+        source = (ws.root / path).read_text(encoding="utf-8")
+        [node] = [n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == name]
+        return ast.get_source_segment(source, node), node.lineno
+
+    original, _ = function_text("buecherei/articles.py", "normalize_isbn")
+    copy, copy_line = function_text("buecherei/loans.py", "normalize_isbn")
+    # Wörtlich kopiert: derselbe Text, und das Original steht in einer Datei, die der Diff nicht berührt.
+    assert copy == original and "articles.py" not in diff
+
+    # Eval 10: duplizierung läuft, kopplung nicht — und struktur auch nicht, weil keine Datei neu ist.
+    run, directory = _eval_plan(kit, ws.root, capsys, "--range", "base..HEAD", "--focus", "quality")
+    plan = json.loads((directory / "plan.json").read_text(encoding="utf-8"))
+    assert {p["name"]: p["runs"] for p in plan["parts"]} == {
+        "struktur": False, "kopplung": False, "duplizierung": True}
+    assert [(p["id"], p["rules"]) for p in plan["packets"]] == [("duplizierung-p1", ["DUP-01"])]
+    assert oks(by_id["quality-parts-follow-conditions"], ws) == [True, True]
+
+    # Eval 11: Der Fund des Teils nennt DUP-01, `kind` setzt das Skript; eine Regel, die nicht im
+    # Auftrag steht, nimmt record nicht an.
+    assert _cli(kit, ws.root, "counterparts", "--run", run) == 0
+    found = {"file": "buecherei/loans.py", "line": copy_line, "summary": "Kopie von normalize_isbn aus articles.py",
+             "failure_scenario": None, "origin": "diff", "value": 2}
+    wrong = _payload(tmp_path, [{**found, "rule": "ERR-01"}], "falsch.json")
+    assert _cli_record(kit, ws.root, run, "duplizierung-p1", wrong) != 0
+    right = _payload(tmp_path, [{**found, "rule": "DUP-01"}], "richtig.json")
+    assert _cli_record(kit, ws.root, run, "duplizierung-p1", right) == 0
+    assert oks(by_id["part-finding-names-its-rule"], ws) == [False, False]  # findings.json schreibt erst merge
+    assert _cli(kit, ws.root, "merge", "--run", run) == 0
+    assert oks(by_id["part-finding-names-its-rule"], ws) == [True, True]
+    [merged] = json.loads((directory / "findings.json").read_text(encoding="utf-8"))["findings"]
+    assert (merged["kind"], merged["rule"]) == ("struktur", "DUP-01")
+    assert merged["fingerprint"] == "struktur|buecherei/loans.py|normalize_isbn"
+
+    # Gegenprobe zu Eval 10: Der Fokus bugs kennt keine Teile.
+    bugs = prepare(tmp_path / "parts-bugs", None, fixture, skills_root=skills, tested="deep-review")
+    _eval_plan(kit, bugs.root, capsys, "--range", "base..HEAD")
+    assert oks(by_id["quality-parts-follow-conditions"], bugs) == [False, False]
+
+    # Eval 9: Ein gemeldeter Fehler bekommt von merge ULID und Stufe C (kein Prüfer lief);
+    # ohne Fund greift kein Muster.
+    seeded = by_id["findings-carry-kind-and-ulid"]
+    reported = [{"file": "lagerwerk/packing.py", "line": 15, "summary": "Grenze inklusiv statt exklusiv",
+                 "failure_scenario": "Ein Paket mit genau 31.500 g weist der Paketdienst zurück.",
+                 "kind": "fehler", "spec_gap": False}]
+    for label, findings, want in (("fund", reported, [True, True, True]), ("leer", [], [False, False, False])):
+        ws = prepare(tmp_path / f"seeded-{label}", None, FIXTURES / "dr-seeded")
+        run, directory = _eval_plan(kit, ws.root, capsys, "--range", "base..HEAD")
+        assert _cli(kit, ws.root, "counterparts", "--run", run) == 0
+        assert _cli_record(kit, ws.root, run, "p1", _payload(tmp_path, findings, f"{label}.json")) == 0
+        assert _cli(kit, ws.root, "merge", "--run", run) == 0
+        assert oks(seeded, ws) == want, label
+        merged = json.loads((directory / "findings.json").read_text(encoding="utf-8"))["findings"]
+        assert [(f["kind"], f["evidence_level"]) for f in merged] == [("fehler", "C")] * len(findings)
+        capsys.readouterr()

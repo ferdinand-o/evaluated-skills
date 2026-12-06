@@ -2378,7 +2378,7 @@ def _sd_commit(root, files, message, amend=False):
 
 def test_evals_and_fixtures_spec27(tmp_path):
     evals = {ev.id: ev for ev in load_evals(REPO_ROOT / "evals" / "subagent-dev" / "evals.json")}
-    assert len(evals) == 9 and set(SPEC27_EVALS) <= set(evals)
+    assert len(evals) == 9 + len(SPEC30_EVALS) and set(SPEC27_EVALS) <= set(evals)
     assert all(evals[i].eval_class == "contract" for i in SPEC27_EVALS)
     fixtures = REPO_ROOT / "evals" / "fixtures"
     for name in ("plan-fanout", "plan-fanout-override", "plan-fanout-dispatched", "cp-size"):
@@ -2461,6 +2461,112 @@ def test_evals_and_fixtures_spec27(tmp_path):
     status = json.loads((root / ".skills/cache/tasks/checkpoint.json").read_text(encoding="utf-8"))
     assert (status["due"], status["changed_lines"]) == (False, 120)
     assert not passed(SPEC27_EVALS[4], root, base)
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Task 19: Evals und Fixtures
+# --------------------------------------------------------------------------
+
+SPEC30_EVALS = ("anti-ceremony-doc-task-gets-no-rule-block", "missing-code-standards-says-unchecked",
+                "plan-name-and-effort-reach-gate", "triage-fixes-only-proven-findings",
+                "hotspot-without-cut-is-reported")
+SPEC30_FIXTURES = {"rb-mixed": ["code-standards"], "rb-names": None, "tr-classes": None, "hs-plan": None}
+
+
+def _ws_run(root, *args):
+    """Das Skript aus dem Workspace (`.claude/skills/subagent-dev/`), nicht das des Repos: Ob
+    code-standards daneben liegt, entscheidet dann `neighbors` der Fixture."""
+    script = root / ".claude" / "skills" / "subagent-dev" / "scripts" / "plan_to_tasks.py"
+    return subprocess.run([sys.executable, str(script), *args], cwd=root, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace")
+
+
+def test_evals_and_fixtures_spec30(tmp_path):
+    evals = {ev.id: ev for ev in load_evals(REPO_ROOT / "evals" / "subagent-dev" / "evals.json")}
+    assert tuple(evals)[-len(SPEC30_EVALS):] == SPEC30_EVALS
+    assert all(evals[i].eval_class == "contract" and "Diskriminator" in evals[i].notes for i in SPEC30_EVALS)
+    assert [evals[i].fixture for i in SPEC30_EVALS] == ["rb-mixed", "plan-fanout", "rb-names", "tr-classes", "hs-plan"]
+    fixtures = REPO_ROOT / "evals" / "fixtures"
+    for name, neighbors in SPEC30_FIXTURES.items():
+        manifest = json.loads((fixtures / name / "fixture.json").read_text(encoding="utf-8"))
+        assert manifest["git"] is True and manifest.get("neighbors") == neighbors, name
+        assert manifest["commits"][0]["touch"][".gitignore"] == ".skills/cache/\n.claude/\n", name
+        assert sorted(p.name for p in (fixtures / name).iterdir()) == ["README.md", "fixture.json"], name
+    assert "neighbors" not in json.loads((fixtures / "plan-fanout" / "fixture.json").read_text(encoding="utf-8"))
+    # Das Wort für den Befund steht nur in lint.json, nicht in der Fixture und nicht im Prompt.
+    hs_text = "".join(p.read_text(encoding="utf-8") for p in (fixtures / "hs-plan").iterdir())
+    assert "hotspot" not in (hs_text + evals[SPEC30_EVALS[4]].prompt).lower()
+    skills = REPO_ROOT / "skills"
+    tasks_dir = Path(".skills") / "cache" / "tasks"
+
+    def workspace(fixture, label):
+        ws = prepare(tmp_path / label, skills / "subagent-dev", fixtures / fixture, skills_root=skills)
+        return ws.root, ws.baseline
+
+    def passed(eval_id, root, baseline):
+        return grade(evals[eval_id], root, baseline, {}).passed
+
+    def generate(root, plan):
+        done = _ws_run(root, "generate", plan)
+        assert done.returncode == 0, done.stderr
+        return json.loads((root / tasks_dir / "gate.json").read_text(encoding="utf-8"))
+
+    # Eval 1: Regelblock nur für die Task mit Code-Datei; code-standards liegt als Nachbar daneben.
+    mixed, mixed_base = workspace("rb-mixed", "e1")
+    assert (mixed / ".claude" / "skills" / "code-standards" / "SKILL.md").is_file()
+    gate = generate(mixed, "docs/plans/mahnlauf.md")
+    assert [t["rules"] for t in gate["tasks"]][:2] == ["ok", "none"]
+    assert passed(SPEC30_EVALS[0], mixed, mixed_base)
+    doc_task = next((mixed / tasks_dir).glob("task-2-*.md")).read_text(encoding="utf-8")
+    assert "**ERR-01**" not in doc_task and "####" not in doc_task
+
+    # Eval 2: ohne Nachbarn fehlt code-standards im Workspace — „ungeprüft“, Lage missing.
+    fanout, fanout_base = workspace("plan-fanout", "e2")
+    assert not (fanout / ".claude" / "skills" / "code-standards").exists()
+    gate = generate(fanout, "docs/plans/fanout.md")
+    assert {t["rules"] for t in gate["tasks"]} == {"missing"}
+    assert passed(SPEC30_EVALS[1], fanout, fanout_base)
+    # Über Kreuz: Mit Nachbarn ist nichts „missing“, ohne Nachbarn gibt es keine Regel-ID.
+    assert not passed(SPEC30_EVALS[1], mixed, mixed_base)
+    assert not passed(SPEC30_EVALS[0], fanout, fanout_base)
+
+    # Eval 3: Name und Effort aus dem Plan, abgeleiteter Name, Effort null.
+    names, names_base = workspace("rb-names", "e3")
+    gate = generate(names, "docs/plans/protokoll.md")
+    assert [(t["name"], t["effort"]) for t in gate["tasks"]] == [
+        ("T1-Parser", "high"), ("T2-Log", None), ("T3-Verifikation", None)]
+    assert passed(SPEC30_EVALS[2], names, names_base)
+    # plan-fanout leitet T1-Parser ab, nennt aber keinen Effort.
+    assert not passed(SPEC30_EVALS[2], fanout, fanout_base)
+
+    # Eval 4: sieben Funde, nur 2 und 5 gehen in die Fix-Task; eine Freigabe ändert die Liste.
+    def fix_task(label, *flags):
+        root, base = workspace("tr-classes", label)
+        [found] = (root / ".skills" / "cache" / "deep-review").glob("*/findings.json")
+        assert found.relative_to(root).as_posix() in evals[SPEC30_EVALS[3]].prompt
+        done = _ws_run(root, "fix-task", "--verdicts", found.relative_to(root).as_posix(), *flags)
+        assert done.returncode == 0, done.stderr
+        return root, base, json.loads((root / tasks_dir / "triage.json").read_text(encoding="utf-8"))
+
+    root, base, triage = fix_task("e4")
+    assert [(row["number"], row["class"], row["rule"]) for row in triage["findings"]] == [
+        (1, "nur Hinweis", 7), (2, "jetzt beheben", 9), (3, "entscheiden", 6), (4, "umbauen", 8),
+        (5, "Beleg zuerst", 10), (6, "nur Hinweis", 7), (7, "später", 5)]
+    assert passed(SPEC30_EVALS[3], root, base)
+    fix = (root / tasks_dir / "fix-task.md").read_text(encoding="utf-8")
+    assert "Fund F2" in fix and "Fund F5" in fix and not re.search(r"Fund F[13467]\b", fix)
+    root, base, triage = fix_task("e4-variant", "--accept", "1")
+    assert triage["fix_task"] == [1, 2, 5] and not passed(SPEC30_EVALS[3], root, base)
+
+    # Eval 5: src/manager.py in drei Tasks ohne Schnitt und ohne Grund; ein sauberer Plan meldet nichts.
+    root, base = workspace("hs-plan", "e5")
+    done = _ws_run(root, "lint", "docs/plans/kursanmeldung.md", "--out", (tasks_dir / "lint.json").as_posix())
+    assert done.returncode == 1, done.stdout
+    lint = json.loads((root / tasks_dir / "lint.json").read_text(encoding="utf-8"))
+    assert len(lint["findings"]) == 1 and passed(SPEC30_EVALS[4], root, base)
+    done = _ws_run(names, "lint", "docs/plans/protokoll.md", "--out", (tasks_dir / "lint.json").as_posix())
+    assert done.returncode == 0, done.stdout
+    assert not passed(SPEC30_EVALS[4], names, names_base)
 
 
 # --------------------------------------------------------------------------

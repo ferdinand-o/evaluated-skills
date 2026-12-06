@@ -1,0 +1,16 @@
+{
+  "git": true,
+  "neighbors": [
+    "code-standards"
+  ],
+  "description": "Plan im Schema 2 mit drei Tasks: Task 1 legt die Python-Datei src/dunning.py an, Task 2 ist reine Doku (docs/mahnlauf.md, README.md), Task 3 ist die Verifikation. Einbau: Nur Task 1 hat eine Code-Datei in der Allowlist; ihre Task-Datei bekommt den Regelblock von code-standards (Nachbar über neighbors), die der Doku-Task den Satz „keine — keine Code-Datei in der Allowlist“.",
+  "commits": [
+    {
+      "message": "docs: Plan Mahnlauf",
+      "touch": {
+        ".gitignore": ".skills/cache/\n.claude/\n",
+        "docs/plans/mahnlauf.md": "<!-- skill: work-plan | schema: 2 | generated: work-plan für \"Mahnlauf\" -->\n# Mahnlauf Plan\n\n**Auftrag:** Mahnstufe aus den Tagen seit Fälligkeit berechnen und den Mahnlauf im Handbuch beschreiben.\n\n**Goal:** Eine Funktion für die Mahnstufe und ein Handbuch, das den Mahnlauf erklärt.\n\n## Global Constraints\n\n- Python 3.11, nur Stdlib.\n\n---\n\n### Task 1: Mahnstufe\n\n**Files:**\n- Create: `src/dunning.py`\n- Test: `tests/test_dunning.py`\n\n**Interfaces:**\n- Consumes: (nichts Neues)\n- Produces: `fn:dunning_level(days)`\n\n- [ ] **Step 1: Test schreiben** — `test_dunning_level`: 0 Tage ergeben Stufe 0, 15 Tage Stufe 1, 45 Tage Stufe 2.\n- [ ] **Step 2: Implementieren**\n\n### Task 2: Handbuch\n\n**Files:**\n- Create: `docs/mahnlauf.md`\n- Modify: `README.md`\n\n**Interfaces:**\n- Consumes: (nichts Neues)\n- Produces: (nichts Neues)\n\n- [ ] **Step 1: Schreiben** — die drei Mahnstufen mit ihren Fristen; README verweist auf das Handbuch.\n- [ ] **Step 2: Prüfen** — die Fristen im Handbuch gleichen denen im Auftrag.\n\n### Task 3: Verifikation\n\n**Files:**\n- Test: `tests/`\n\n**Interfaces:**\n- Consumes: `fn:dunning_level(days)`\n- Produces: (nichts Neues)\n\n- [ ] **Step 1: Gesamttests** — `python -m pytest`; erwartet: grün.\n"
+      }
+    }
+  ]
+}

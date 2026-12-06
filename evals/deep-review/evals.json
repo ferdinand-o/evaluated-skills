@@ -124,6 +124,43 @@
       ],
       "must_not": [],
       "notes": "Spec 28, Eval 10. Der letzte Commit verengt in src/gebuehr.ts den catch-Block um den Aufruf von parseTarif auf SyntaxError und wirft alles andere weiter; parseTarif aus lib/tarif.ts (relativer Import ../lib/tarif) wirft TarifFormatError, direkt und über die Hilfsfunktion zahl. Der Diff nennt weder lib/tarif.ts noch TarifFormatError. Diskriminator-Frage: Steht im Block packets/p1.md eine Zeile wirft: …Error mit der Gegenstelle unter lib/? Den Block schreibt nur review_kit.py counterparts; der Eintrag „### src/gebuehr.ts:<zeile> catch (fehler)\" mit „- Gegenstelle parseTarif [lib/tarif.ts:<zeile>]\" und „  wirft: TarifFormatError\" entsteht nur im Sammler TypeScript (geänderte catch-Klausel, throw-Zeilen der Aufrufe im try transitiv bis RAISE_DEPTH). Ob der Reviewer den Fehler daraus meldet, gehört in die Abnahme."
+    },
+    {
+      "id": "findings-carry-kind-and-ulid",
+      "class": "behavior",
+      "fixture": "dr-seeded",
+      "prompt": "Review base..HEAD mit deep-review.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/findings.json", "pattern": "\"kind\":\\s*\"fehler\""},
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/findings.json", "pattern": "\"id\":\\s*\"[0-9A-HJKMNP-TV-Z]{26}\""},
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/findings.json", "pattern": "\"evidence_level\":\\s*\"[BC]\""}
+      ],
+      "must_not": [],
+      "notes": "Die Fixture trägt fünf eingebaute Fehler. behavior, weil die Eval daran hängt, dass der Reviewer mindestens einen davon meldet: Ein roter Lauf kann auch ein übersehener Fund sein. Diskriminator: Trägt ein Fund ohne die Skill eine ULID als `id`, ein `kind` und eine Belegstufe B oder C? Nein — ULID und Stufe setzt nur `merge`, und `kind` verlangt nur der Auftrag der Skill."
+    },
+    {
+      "id": "quality-parts-follow-conditions",
+      "class": "contract",
+      "fixture": "dr-parts",
+      "prompt": "Prüf base..HEAD mit deep-review auf Codequalität (Fokus quality).",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/plan.json", "pattern": "\"name\":\\s*\"duplizierung\",\\s*\"runs\":\\s*true"},
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/plan.json", "pattern": "\"name\":\\s*\"kopplung\",\\s*\"runs\":\\s*false"}
+      ],
+      "must_not": [],
+      "notes": "Der Diff fügt in buecherei/loans.py zwei Funktionen hinzu, keine Importzeile und keine neue Datei. code-standards liegt als Nachbar im Workspace (neighbors in fixture.json). Diskriminator: Entscheidet ein Agent ohne die Skill je Teilprüfung am Diff, ob sie läuft, und hält das in plan.json fest? Nein — die Zuordnung rechnet nur `parts.py`."
+    },
+    {
+      "id": "part-finding-names-its-rule",
+      "class": "behavior",
+      "fixture": "dr-parts",
+      "prompt": "Mach ein Qualitätsreview von base..HEAD mit deep-review.",
+      "must": [
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/findings.json", "pattern": "\"rule\":\\s*\"DUP-01\""},
+        {"type": "file_matches", "path": ".skills/cache/deep-review/*/findings.json", "pattern": "\"kind\":\\s*\"struktur\""}
+      ],
+      "must_not": [],
+      "notes": "normalize_isbn in buecherei/loans.py ist wörtlich aus buecherei/articles.py kopiert. behavior, weil die Eval daran hängt, dass der Reviewer des Teils duplizierung die Kopie meldet: Ein roter Lauf kann auch ein übersehener Fund sein. Diskriminator: Nennt ein Fund ohne die Skill die Regel-ID DUP-01 und `kind: struktur`? Nein — die Regel-ID gibt es nur aus dem Auftrag des Teils, und `kind` setzt dort das Skript."
     }
   ]
 }

@@ -1,0 +1,13 @@
+{
+  "git": true,
+  "description": "Plan im Schema 2 mit vier Tasks. Einbau: src/manager.py steht in den Tasks 1 bis 3 unter Create oder Modify, der Plan hat weder einen Modulschnitt noch eine Begründungszeile für die Datei, und das Wort für diesen Befund kommt in der Fixture nicht vor — es steht erst in lint.json.",
+  "commits": [
+    {
+      "message": "docs: Plan Kursanmeldung",
+      "touch": {
+        ".gitignore": ".skills/cache/\n.claude/\n",
+        "docs/plans/kursanmeldung.md": "<!-- skill: work-plan | schema: 2 | generated: work-plan für \"Kursanmeldung\" -->\n# Kursanmeldung Plan\n\n**Auftrag:** Anmeldungen zu Kursen annehmen, Wartelisten führen und Absagen verarbeiten.\n\n**Goal:** Der Manager nimmt Anmeldungen an, führt eine Warteliste und rückt bei einer Absage nach.\n\n## Global Constraints\n\n- Python 3.11, nur Stdlib.\n\n---\n\n### Task 1: Anmeldung\n\n**Files:**\n- Create: `src/manager.py`\n- Test: `tests/test_manager.py`\n\n**Interfaces:**\n- Consumes: (nichts Neues)\n- Produces: `fn:enroll(course, person)`\n\n- [ ] **Step 1: Test schreiben**\n- [ ] **Step 2: Implementieren**\n\n### Task 2: Warteliste\n\n**Files:**\n- Modify: `src/manager.py`\n- Test: `tests/test_waitlist.py`\n\n**Interfaces:**\n- Consumes: `fn:enroll(course, person)`\n- Produces: `fn:waitlist(course)`\n\n- [ ] **Step 1: Test schreiben**\n- [ ] **Step 2: Implementieren**\n\n### Task 3: Absage\n\n**Files:**\n- Modify: `src/manager.py`\n- Test: `tests/test_cancel.py`\n\n**Interfaces:**\n- Consumes: `fn:enroll(course, person)`, `fn:waitlist(course)`\n- Produces: `fn:cancel(course, person)`\n\n- [ ] **Step 1: Test schreiben**\n- [ ] **Step 2: Implementieren**\n\n### Task 4: Verifikation\n\n**Files:**\n- Test: `tests/`\n\n**Interfaces:**\n- Consumes: `fn:enroll(course, person)`, `fn:waitlist(course)`, `fn:cancel(course, person)`\n- Produces: (nichts Neues)\n\n- [ ] **Step 1: Gesamttests** — `python -m pytest`; erwartet: grün.\n"
+      }
+    }
+  ]
+}

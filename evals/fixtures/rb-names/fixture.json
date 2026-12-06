@@ -1,0 +1,14 @@
+{
+  "git": true,
+  "description": "Plan im Schema 2 mit drei Tasks. Einbau: Task 1 trägt `**Name:** T1-Parser` und `**Effort:** high`; Task 2 „Log-Format“ hat beide Zeilen nicht — ihr Name wird zu T2-Log abgeleitet, ihr Effort bleibt null. Beides steht nur in gate.json, das das Skript schreibt.",
+  "commits": [
+    {
+      "message": "docs: Plan Bestellprotokoll",
+      "touch": {
+        ".gitignore": ".skills/cache/\n.claude/\n",
+        "docs/plans/protokoll.md": "<!-- skill: work-plan | schema: 2 | generated: work-plan für \"Bestellprotokoll\" -->\n# Bestellprotokoll Plan\n\n**Auftrag:** Bestellzeilen einlesen und jede gelesene Zeile protokollieren.\n\n**Goal:** Ein Parser für Bestellzeilen und ein Log-Format, das unabhängig davon entsteht.\n\n## Global Constraints\n\n- Python 3.11, nur Stdlib.\n\n---\n\n### Task 1: Parser\n\n**Name:** T1-Parser\n**Effort:** high\n\n**Files:**\n- Create: `src/parser.py`\n- Test: `tests/test_parser.py`\n\n**Interfaces:**\n- Consumes: (nichts Neues)\n- Produces: `fn:parse_order(line)`\n\n- [ ] **Step 1: Test schreiben**\n- [ ] **Step 2: Implementieren**\n\n### Task 2: Log-Format\n\n**Files:**\n- Modify: `src/log_format.py`\n- Test: `tests/test_log_format.py`\n\n**Interfaces:**\n- Consumes: (nichts Neues)\n- Produces: (nichts Neues)\n\n- [ ] **Step 1: Test schreiben**\n- [ ] **Step 2: Implementieren**\n\n### Task 3: Verifikation\n\n**Files:**\n- Test: `tests/`\n\n**Interfaces:**\n- Consumes: `fn:parse_order(line)`\n- Produces: (nichts Neues)\n\n- [ ] **Step 1: Gesamttests** — `python -m pytest`; erwartet: grün.\n",
+        "src/log_format.py": "\"\"\"Log-Zeilen des Bestellimports.\"\"\"\n\n\ndef format_line(order_id):\n    return f\"order {order_id}\"\n"
+      }
+    }
+  ]
+}
