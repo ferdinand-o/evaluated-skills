@@ -715,8 +715,8 @@ Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-
 ### Abweichungen von der Spec
 
 - **Funde ohne `kind`: Regel 11 („vorlegen“) statt „Regel 10“.** Regel 7 machte sie sonst mit
-  Stufe C zu „nur Hinweis“. Festgehalten in `references/triage.md`; Ferdi wurde darauf
-  hingewiesen, eine Antwort steht aus.
+  Stufe C zu „nur Hinweis“. Festgehalten in `references/triage.md`. Ferdi hat am
+  2026-12-06 entschieden: Der Code bleibt, die Spec nennt jetzt Regel 11.
 - **Der Hook vergleicht `effort` nur, wenn `gate.json` einen nennt** (Tabelle in Teil C der
   Spec; Grund in `references/dispatch-hook.md`).
 - **Der Rückverweis auf code-standards in SKILL.md** sprach nach Task 20 noch von einer

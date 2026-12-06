@@ -1402,9 +1402,9 @@ man stattdessen tut.
 - **Ein Fehler mit Urteil `unklar` wird „nur Hinweis“.** Stufe C schlägt bei einem Fund mit
   `kind` jede spätere Regel (Regel 7). Beißt bei einem echten Fehler, den der Prüfer nicht
   bestätigen konnte: Er geht nicht in den Fix. Umgang: `--accept <n>` nach Rückfrage beim Nutzer.
-- **Funde ohne `kind` gehen an den Nutzer (Regel 11), nicht in „nur Hinweis“.** Die Spec nennt
-  dafür „Regel 10“; gebaut ist „vorlegen“, weil Regel 7 sie sonst mit Stufe C still
-  aussortierte (`references/triage.md`). Beißt bei der Liste von `/code-review`, bei
+- **Funde ohne `kind` gehen an den Nutzer (Regel 11), nicht in „nur Hinweis“.** Gebaut ist
+  „vorlegen“, weil Regel 7 sie sonst mit Stufe C still aussortierte
+  (`references/triage.md`); die Spec nennt seit dem 2026-12-06 dieselbe Regel. Beißt bei der Liste von `/code-review`, bei
   `verdicts.jsonl` und bei Funden, die `--since` aus einem Lauf vor Spec 30 übernimmt: Ohne
   `--accept` entsteht dort keine Fix-Task.
 - **Stufe A vergibt noch kein Skript.** deep-review führt nichts aus; „Fehler mit ausgeführtem

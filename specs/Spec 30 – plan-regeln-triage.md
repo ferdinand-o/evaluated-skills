@@ -252,7 +252,7 @@ Dateiname in einem anderen Zusammenhang zählt nicht.
   `origin: diff`, sobald eine Quelle `diff` nennt.
 - **Übernommene Funde ohne Felder.** Ein Fund aus einem Lauf vor dieser Änderung
   (`--since`) hat kein `kind`. `merge` übernimmt ihn mit `kind: null`; er fällt unter
-  Regel 10.
+  Regel 11 („vorlegen“): Regel 7 machte ihn sonst mit Stufe C still zu „nur Hinweis“.
 - Die ULID vergibt `merge`, nicht `record` (so die Bewertung 8.4): Die Task verlässt der
   vereinigte Fund, nicht die Quelle eines Pakets.
 - Stufe A (ausgeführter Beleg) vergibt in dieser Spec kein Skript. deep-review führt nichts
