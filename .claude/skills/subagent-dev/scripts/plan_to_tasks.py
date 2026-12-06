@@ -2130,7 +2130,7 @@ def schema2_findings(text: str, doc: PlanDoc) -> list[LintFinding]:
             continue
         findings.append(LintFinding(None, (
             f"Hotspot: `{path}` steht in {len(task_ids)} Tasks ({', '.join(map(str, task_ids))}) unter Create oder "
-            f"Modify — nenne die Datei im Modulschnitt oder in einer Zeile `- Hotspot: `{path}` — <Grund>` "
+            f"Modify — nenne die Datei im Modulschnitt oder in einer Zeile `- Hotspot: <pfad> — <Grund>` "
             "unter Global Constraints"
         )))
 

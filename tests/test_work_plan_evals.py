@@ -58,6 +58,12 @@ def _template_plan(source: str, *, criteria=(), command="make ci") -> str:
 """)
     final = 3 + len(tasks)
     text = text.replace("### Task 3: Verifikation", "".join(tasks) + f"### Task {final}: Verifikation")
+    text = text.replace("**Name:** T3-Verifikation", f"**Name:** T{final}-Verifikation")
+    if len(tasks) >= 2:
+        # Schema 2: Eine Code-Datei in drei oder mehr Tasks braucht einen Schnitt oder einen Grund.
+        anchor = "`references/task-patterns.md`.\n"
+        assert anchor in text
+        text = text.replace(anchor, anchor + "- Hotspot: `src/export.py` — einziges Modul des Exports\n", 1)
     return text
 
 
