@@ -3035,3 +3035,124 @@ def test_task_file_subagent_sentence(tmp_path):
     before = task_file.read_bytes()
     assert ptt.main(["verify", "--task-file", str(task_file), "--worktree", str(worktree), "--base", base]) == 0
     assert task_file.read_bytes() == before
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil A und B: Global Constraints, Name, Effort, Modulschnitt im Parser
+# --------------------------------------------------------------------------
+
+WORK_PLAN_LAYOUT = """<!-- skill: work-plan | schema: 2 | generated: von Hand -->
+
+# Kapazität Plan
+
+## Global Constraints
+
+- Fehler als Ausnahme, nie als Rückgabewert.
+
+### Task 1: Parser für Sessions
+
+**Name:** T1-Parser
+**Modell:** opus
+**Effort:** high
+
+**Files:**
+- Create: `src/capacity.py`
+- Test: `tests/test_capacity.py`
+
+**Interfaces:**
+- Consumes: (nichts Neues)
+- Produces: `fn:free_slots(sessions)`
+
+- [ ] **Step 1: Test schreiben**
+
+### Task 2: Log schreiben
+
+**Files:**
+- Modify: `docs/log.md`
+
+**Interfaces:**
+- Consumes: (nichts Neues)
+- Produces: (nichts Neues)
+
+- [ ] **Step 1: Schreiben**
+"""
+
+MODULE_TABLE = """## Modulschnitt
+
+| Modul | Zuständigkeit | Verboten | Schnittstelle | Abhängigkeiten |
+| --- | --- | --- | --- | --- |
+| `src/capacity.py` | rechnet freie Plätze je Session | kein SQL | `fn:free_slots(sessions)` | `src/models.py` |
+| `src/` | Fachlogik | kein HTTP | | |
+| `src/store/` | Zugriff auf die Datenbank | keine Fachregel | `fn:load(key)` | |
+
+"""
+
+
+def test_constraints_end_before_the_first_task():
+    doc = ptt.parse_plan(WORK_PLAN_LAYOUT)
+    assert doc.global_constraints == "- Fehler als Ausnahme, nie als Rückgabewert."
+
+
+def test_constraints_end_still_at_the_next_section():
+    plan = WORK_PLAN_LAYOUT.replace("### Task 1:", MODULE_TABLE + "### Task 1:")
+    assert "Modulschnitt" not in ptt.parse_plan(plan).global_constraints
+
+
+def test_task_name_from_the_plan_and_derived():
+    first, second = ptt.parse_plan(WORK_PLAN_LAYOUT).tasks
+    assert first.name == "T1-Parser" and ptt.task_name(first) == "T1-Parser"
+    assert second.name is None and ptt.task_name(second) == "T2-Log"
+
+
+def test_task_name_derived_skips_punctuation():
+    plan = WORK_PLAN_LAYOUT.replace("### Task 2: Log schreiben", "### Task 2: `plan_to_tasks`: Lint")
+    assert ptt.task_name(ptt.parse_plan(plan).tasks[1]) == "T2-plan"
+
+
+def test_effort_from_the_plan_and_missing():
+    first, second = ptt.parse_plan(WORK_PLAN_LAYOUT).tasks
+    assert first.effort == "high" and ptt.task_effort(first) == "high"
+    assert second.effort is None and ptt.task_effort(second) is None
+    assert first.model_line == "opus"
+
+
+def test_effort_outside_the_list_is_kept_raw_but_not_used():
+    plan = WORK_PLAN_LAYOUT.replace("**Effort:** high", "**Effort:** riesig")
+    task = ptt.parse_plan(plan).tasks[0]
+    assert task.effort == "riesig" and ptt.task_effort(task) is None
+    assert ptt.EFFORTS == ("low", "medium", "high", "xhigh", "max")
+
+
+def test_effort_line_inside_a_step_does_not_count():
+    plan = WORK_PLAN_LAYOUT.replace("- [ ] **Step 1: Schreiben**", "- [ ] **Step 1: Schreiben**\n**Effort:** max\n**Name:** T9-Falsch")
+    task = ptt.parse_plan(plan).tasks[1]
+    assert task.effort is None and task.name is None
+
+
+def test_modulschnitt_rows_are_parsed():
+    modules = ptt.parse_modulschnitt(MODULE_TABLE)
+    assert [m.path for m in modules] == ["src/capacity.py", "src/", "src/store/"]
+    first = modules[0]
+    assert first.responsibility == "rechnet freie Plätze je Session" and first.forbidden == "kein SQL"
+    assert first.interface == "`fn:free_slots(sessions)`" and first.dependencies == "`src/models.py`"
+    assert modules[1].interface == "" and modules[1].dependencies == ""
+
+
+def test_modulschnitt_missing_is_an_empty_list():
+    assert ptt.parse_modulschnitt(WORK_PLAN_LAYOUT) == []
+    assert ptt.parse_plan(WORK_PLAN_LAYOUT).modules == []
+
+
+def test_modulschnitt_reaches_the_plan_doc():
+    plan = WORK_PLAN_LAYOUT.replace("### Task 1:", MODULE_TABLE + "### Task 1:")
+    doc = ptt.parse_plan(plan)
+    assert len(doc.modules) == 3 and len(doc.tasks) == 2
+
+
+def test_modulschnitt_file_belongs_to_the_longest_matching_module():
+    modules = ptt.parse_modulschnitt(MODULE_TABLE)
+    assert ptt.module_for("src/capacity.py", modules).path == "src/capacity.py"
+    assert ptt.module_for("src/store/db.py", modules).path == "src/store/"
+    assert ptt.module_for("src\Other.py", modules).path == "src/"
+    assert ptt.module_for("srcx/a.py", modules) is None
+    assert ptt.module_for("tests/test_capacity.py", modules) is None

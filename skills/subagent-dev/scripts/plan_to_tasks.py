@@ -111,12 +111,27 @@ class PlanTask:
     consumed_files: list[str] = field(default_factory=list)
     # Wert hinter `**Modell:**` unter dem Titel (M0), roh; None = keine Zeile.
     model_line: str | None = None
+    # Werte hinter `**Name:**` und `**Effort:**` an derselben Stelle, roh (Spec 30);
+    # was davon gilt, sagen `task_name` und `task_effort`.
+    name: str | None = None
+    effort: str | None = None
+
+
+@dataclass(frozen=True)
+class Module:
+    """Eine Zeile des Modulschnitts: wem ein Pfad gehört und was dort nicht hingehört."""
+    path: str
+    responsibility: str
+    forbidden: str
+    interface: str = ""
+    dependencies: str = ""
 
 
 @dataclass(frozen=True)
 class PlanDoc:
     global_constraints: str
     tasks: list[PlanTask]
+    modules: list[Module] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -314,12 +329,82 @@ def parse_step_texts(block: str) -> list[tuple[str, str]]:
 MODEL_LINE_RE = re.compile(r"^\*\*Modell:\*\*[ \t]*(.*?)[ \t]*$", re.MULTILINE)
 
 
-def _parse_model_line(block: str) -> str | None:
-    """Wert der `**Modell:**`-Zeile zwischen Titel und `**Files:**` (M0); eine Zeile
-    weiter unten, etwa in einem Step, zählt nicht."""
+NAME_LINE_RE = re.compile(r"^\*\*Name:\*\*[ \t]*(.*?)[ \t]*$", re.MULTILINE)
+EFFORT_LINE_RE = re.compile(r"^\*\*Effort:\*\*[ \t]*(.*?)[ \t]*$", re.MULTILINE)
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
+NAME_WORD_RE = re.compile(r"[^\W_]+")
+MODULE_SECTION = "## Modulschnitt"
+TABLE_CELL_SPLIT_RE = re.compile(r"(?<!\\)\|")
+
+
+def _parse_head_line(block: str, pattern: re.Pattern) -> str | None:
+    """Wert einer Kopfzeile zwischen Titel und `**Files:**`; eine Zeile weiter unten,
+    etwa in einem Step, zählt nicht."""
     head = re.split(r"\*\*Files:\*\*|\n- \[[ xX]\]", block, maxsplit=1)[0]
-    match = MODEL_LINE_RE.search(head)
+    match = pattern.search(head)
     return match.group(1) if match else None
+
+
+def _parse_model_line(block: str) -> str | None:
+    """Wert der `**Modell:**`-Zeile (M0)."""
+    return _parse_head_line(block, MODEL_LINE_RE)
+
+
+def task_name(task: PlanTask) -> str:
+    """Der Name, unter dem die Task läuft: die Zeile `**Name:**` des Plans, sonst
+    `T<ID>-` plus das erste Wort des Titels aus Buchstaben und Ziffern."""
+    if task.name:
+        return task.name
+    word = NAME_WORD_RE.search(task.title)
+    return f"T{task.id}-{word.group(0) if word else 'Task'}"
+
+
+def task_effort(task: PlanTask) -> str | None:
+    """Der Effort aus dem Plan, wenn er einer aus `EFFORTS` ist. Ohne Zeile bleibt er
+    leer: Das Skript rechnet keinen aus, weil es dafür keine Messung gibt."""
+    value = (task.effort or "").lower()
+    return value if value in EFFORTS else None
+
+
+def _table_cells(line: str) -> list[str]:
+    cells = [cell.strip().replace("\\|", "|") for cell in TABLE_CELL_SPLIT_RE.split(line.strip())]
+    return cells[1:-1] if len(cells) >= 2 else []
+
+
+def parse_modulschnitt(text: str) -> list[Module]:
+    """Die Zeilen der Tabelle unter `## Modulschnitt`; ohne den Abschnitt eine leere Liste.
+
+    Spalten in dieser Reihenfolge: Modul, Zuständigkeit, Verboten, Schnittstelle,
+    Abhängigkeiten. Fehlende Zellen bleiben leer; ob eine Zeile vollständig ist,
+    meldet der Lint.
+    """
+    text = _mask_fenced_blocks(text)
+    match = re.search(rf"^{re.escape(MODULE_SECTION)}[ \t]*$", text, re.MULTILINE)
+    if match is None:
+        return []
+    rest = text[match.end():]
+    end = re.search(r"^(## |### Task )", rest, re.MULTILINE)
+    modules: list[Module] = []
+    for line in (rest[:end.start()] if end else rest).splitlines():
+        if not line.strip().startswith("|"):
+            continue
+        cells = _table_cells(line)
+        if not cells or cells[0].lower() == "modul" or all(set(cell) <= set("-: ") for cell in cells):
+            continue
+        cells += [""] * (5 - len(cells))
+        modules.append(Module(cells[0].strip("`").strip(), cells[1], cells[2], cells[3], cells[4]))
+    return modules
+
+
+def module_for(path: str, modules: list[Module]) -> Module | None:
+    """Das Modul, zu dem eine Datei gehört: das mit dem längsten passenden Pfad."""
+    wanted = _normalize_parts(path)
+    best: tuple[int, Module] | None = None
+    for module in modules:
+        parts = _normalize_parts(module.path)
+        if parts and wanted[:len(parts)] == parts and (best is None or len(parts) > best[0]):
+            best = (len(parts), module)
+    return best[1] if best else None
 
 
 def parse_plan(text: str) -> PlanDoc:
@@ -348,6 +433,11 @@ def parse_plan(text: str) -> PlanDoc:
             pos = text.find(marker, gc_start + len("## Global Constraints"))
             if pos != -1:
                 gc_end = min(gc_end, pos)
+        # Im Layout von work-plan folgt direkt `### Task 1:`; ohne diese Grenze trüge
+        # der Abschnitt alle Tasks in jede Task-Datei (Spec 30, Teil A).
+        first_task = next((h.start() for h in headers if h.start() > gc_start), None)
+        if first_task is not None:
+            gc_end = min(gc_end, first_task)
         global_constraints = text[gc_start:gc_end].strip()
         # Die eigene "## Global Constraints"-Überschrift wird nicht mitkopiert —
         # render_task_file setzt bereits eine eigene Überschrift darüber.
@@ -370,6 +460,8 @@ def parse_plan(text: str) -> PlanDoc:
             consumes=consumes, produces=produces, interfaces_unknown=interfaces_unknown,
             steps=steps, step_texts=step_texts, consumed_files=consumed_files,
             model_line=_parse_model_line(block),
+            name=_parse_head_line(block, NAME_LINE_RE) or None,
+            effort=_parse_head_line(block, EFFORT_LINE_RE) or None,
         ))
 
     seen: set[int] = set()
@@ -378,7 +470,7 @@ def parse_plan(text: str) -> PlanDoc:
             raise PlanParseError(f"Task-ID {t.id} ist im Plan doppelt vergeben")
         seen.add(t.id)
 
-    return PlanDoc(global_constraints=global_constraints, tasks=tasks)
+    return PlanDoc(global_constraints=global_constraints, tasks=tasks, modules=parse_modulschnitt(raw))
 
 
 # --------------------------------------------------------------------------
