@@ -1833,6 +1833,7 @@ QUALITY_INTRO = "## Gegenstellen\n\nGegenstellen nicht gesammelt (Fokus quality)
 
 def test_m3_render_block_reads_optional_packet_keys(tmp_path):
     kit = _kit()
+    kit.PARTS_SCRIPT = tmp_path / "ohne-parts.py"   # Fassung 2 ist der Rückfall ohne Teilprüfungen (Spec 30)
     # Delphi ruft nur render_block: alles, was ein Block zeigen kann, steht im Paket-Dict.
     assert list(inspect.signature(kit._render).parameters) == [
         "packet", "entries", "unresolved", "cap"]
@@ -3520,7 +3521,9 @@ def test_f9_plan_since_returns_what_it_wrote(tmp_path, monkeypatch):
 
 # --- review_kit.py: record, merge und audit (Task 7) ---------------------------------------
 
-FINDING_KEYS = ["file", "line", "summary", "failure_scenario", "packets", "reused_from", "sources"]
+# Spec 30: hinter `sources` die Felder für die Triage, zuletzt was nur `merge` setzt.
+FINDING_KEYS = ["file", "line", "summary", "failure_scenario", "packets", "reused_from", "sources",
+                "kind", "spec_gap", "origin", "severe", "id", "fingerprint", "evidence_level"]
 AUDIT_KEYS = ["_meta", "complete", "coverage", "missing", "stale", "lost_findings",
               "forged_verdicts", "stale_verdicts", "report_mismatch", "no_block", "below_level"]
 
@@ -5629,7 +5632,8 @@ def test_cp10_f2_generated_names_the_script_without_repo_path(tmp_path):
     assert kit.merge(directory)["_meta"]["generated"] == f"{cmd} merge --run {run}"
     assert kit.audit(directory, None)["_meta"]["generated"] == f"{cmd} audit --run {run}"
     metas = [json.loads(p.read_text(encoding="utf-8"))["_meta"] for p in directory.rglob("*.json")]
-    assert len(metas) == 5 and "skills/deep-review/scripts" not in json.dumps(metas)
+    # plan, Ergebnis, findings, ids (Spec 30), audit und der Gegenstellen-Speicher.
+    assert len(metas) == 6 and "skills/deep-review/scripts" not in json.dumps(metas)
     assert kit.load_collected(directory)["_meta"]["generated"].startswith(f"{cmd} plan")
 
 
@@ -6263,6 +6267,7 @@ def _packet_blocks(kit, root, run):
 
 def test_b_counterparts_collected_once(tmp_path, monkeypatch, capsys):
     kit = _kit()
+    kit.PARTS_SCRIPT = tmp_path / "ohne-parts.py"   # Fassung 2 ist der Rückfall ohne Teilprüfungen (Spec 30)
     _tick(kit, monkeypatch)
     assert kit.LEVELS == ("low", "medium", "high", "xhigh", "max")
     assert kit.PROFILE_LEVELS == {"standard": "medium", "checkpoint": "high"}
@@ -6703,6 +6708,7 @@ def _asks_for_the_object(prompt):
 
 def test_b_cp3_f1_prompt_asks_for_the_object_not_a_list(tmp_path):
     kit = _kit()
+    kit.PARTS_SCRIPT = tmp_path / "ohne-parts.py"   # Fassung 2 ist der Rückfall ohne Teilprüfungen (Spec 30)
     for focus in ("bugs", "quality"):
         (tmp_path / focus).mkdir()
         root = _two_packet_repo(tmp_path / focus)
@@ -6889,6 +6895,7 @@ PACKET_BLOCK_FILE_RE = re.compile(r"packets/[\w<>-]+\.md")     # packets/<id>.md
 
 def test_b_cp3r2_f7_prompt_and_brief_hand_over_the_prompt_file(tmp_path):
     kit = _kit()
+    kit.PARTS_SCRIPT = tmp_path / "ohne-parts.py"   # Fassung 2 ist der Rückfall ohne Teilprüfungen (Spec 30)
     for focus in ("bugs", "quality", "security"):
         (tmp_path / focus).mkdir()
         root = _two_packet_repo(tmp_path / focus)
@@ -9026,7 +9033,8 @@ def test_b_verdict_needs_evidence(tmp_path, capsys):
 
     # verify: je Fund ohne evidence ein Prüfauftrag, n = Nummer in findings.json, ohne summary.
     assert _cli(kit, root, "verify", "--run", run) == 0
-    assert sorted(p.name for p in (directory / "verify").iterdir()) == ["1.md", "3.md", "4.md"]
+    # Spec 30: auch der Fund mit evidence (Nummer 2) bekommt einen Prüfauftrag.
+    assert sorted(p.name for p in (directory / "verify").iterdir()) == ["1.md", "2.md", "3.md", "4.md"]
     order = (directory / "verify" / "1.md").read_text(encoding="utf-8")
     assert order.startswith("<!-- skill: deep-review | schema: 1 | generated: python "
                             f"scripts/review_kit.py verify --run {run} | finding: 1 | key: "
@@ -9067,9 +9075,10 @@ def test_b_verdict_needs_evidence(tmp_path, capsys):
     assert merged[0]["verdict_evidence"].startswith("x.py:3")
     kit.write_report(directory)
     audit = kit.audit(directory, None)
-    assert audit["unverified"] == [4] and audit["complete"] is False, audit
+    # Spec 30: Fund 2 trägt evidence und braucht trotzdem ein Urteil.
+    assert audit["unverified"] == [2, 4] and audit["complete"] is False, audit
     lines = kit.render_report(directory).splitlines()
-    assert "- Urteile: 1 bestätigt, 1 widerlegt, 0 unklar, 1 offen" in lines
+    assert "- Urteile: 1 bestätigt, 1 widerlegt, 0 unklar, 2 offen" in lines
     assert "- `a/x.py:3` — Grenze falsch [widerlegt]" in lines
     assert "- `a/x.py:40` — Dritter [bestätigt]" in lines
     assert "- `a/x.py:20` — Zweiter" in lines                # mit Beleg, ohne Urteil
@@ -9084,11 +9093,12 @@ def test_b_verdict_needs_evidence(tmp_path, capsys):
     assert [f.get("verdict") for f in json.loads((directory / "findings.json").read_text(
         encoding="utf-8"))["findings"]] == ["widerlegt", None, "bestätigt", None]
     assert give(4, {"urteil": "unklar", "beleg": "kein Ablauf gefunden"}) == 0
+    assert give(2, {"urteil": "bestätigt", "beleg": "x.py:20"}) == 0
     kit.merge(directory)
     kit.write_report(directory)
     audit = kit.audit(directory, None)
     assert audit["unverified"] == [] and audit["complete"] is True, audit
-    assert "- Urteile: 1 bestätigt, 1 widerlegt, 1 unklar, 0 offen" in kit.render_report(
+    assert "- Urteile: 2 bestätigt, 1 widerlegt, 1 unklar, 0 offen" in kit.render_report(
         directory).splitlines()
 
     # Ohne verify: kein Urteile-Zeile, keine Lücke, Bericht wie bisher.
@@ -9219,13 +9229,13 @@ def test_cp8r1_f5_verdict_only_from_verdicts_folder(tmp_path):
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     kit.write_report(directory)
     audit = kit.audit(directory, None)
-    assert audit["unverified"] == [1, 3, 4] and audit["complete"] is False, audit
+    assert audit["unverified"] == [1, 2, 3, 4] and audit["complete"] is False, audit
     assert audit["forged_verdicts"] == [1, 2, 3, 4]
     lines = kit.render_report(directory).splitlines()
-    assert "- Urteile: 0 bestätigt, 0 widerlegt, 0 unklar, 3 offen" in lines
+    assert "- Urteile: 0 bestätigt, 0 widerlegt, 0 unklar, 4 offen" in lines
     assert "- `a/x.py:3` — Grenze falsch" in lines
     # Mit echten Urteilen und merge: nichts gefälscht, alles beurteilt.
-    for number in (1, 3, 4):
+    for number in (1, 2, 3, 4):
         assert _cp8_give(kit, root, tmp_path, run, number,
                          {"urteil": "widerlegt", "beleg": f"x.py:{number}"}) == 0
     kit.merge(directory)
@@ -9259,7 +9269,7 @@ def test_cp8r1_f7_f8_verify_skips_judged_and_clears_old_orders(tmp_path):
     root = _two_packet_repo(tmp_path)
     plan, run, directory = _verify_run(kit, root, tmp_path, verify=True)
     orders = directory / "verify"
-    assert [p.name for p in kit.write_verify(directory)] == ["1.md", "3.md", "4.md"]
+    assert [p.name for p in kit.write_verify(directory)] == ["1.md", "2.md", "3.md", "4.md"]
     work = orders / "1" / "work"
     work.mkdir(parents=True)
     (work / "notiz.txt").write_text("x\n", encoding="utf-8")
@@ -9267,11 +9277,11 @@ def test_cp8r1_f7_f8_verify_skips_judged_and_clears_old_orders(tmp_path):
     assert _cp8_give(kit, root, tmp_path, run, 1, {"urteil": "widerlegt", "beleg": "x.py:3"}) == 0
     assert _cp8_give(kit, root, tmp_path, run, 3, {"urteil": "unklar"}) == 0
     # Ohne merge: das Urteil in verdicts/ genügt, Fund 1 und 3 bekommen keinen Auftrag mehr.
-    assert [p.name for p in kit.write_verify(directory)] == ["4.md"]
-    assert sorted(p.name for p in orders.iterdir() if p.is_file()) == ["4.md"]
+    assert [p.name for p in kit.write_verify(directory)] == ["2.md", "4.md"]
+    assert sorted(p.name for p in orders.iterdir() if p.is_file()) == ["2.md", "4.md"]
     assert (work / "notiz.txt").is_file()                    # Arbeitsordner bleiben
     kit.merge(directory)
-    assert [p.name for p in kit.write_verify(directory)] == ["4.md"]
+    assert [p.name for p in kit.write_verify(directory)] == ["2.md", "4.md"]
 
 
 def test_cp8r1_f9_verdict_goes_to_the_finding_of_its_order(tmp_path):
@@ -9412,7 +9422,7 @@ def test_cp8r2_f4_newer_verdict_before_merge_is_not_forged(tmp_path):
     # Das Urteil in findings.json gab es (unklar), nur fehlt merge für das neuere: keine
     # Fälschung, aber eine Lücke.
     assert audit["forged_verdicts"] == [] and audit["stale_verdicts"] == [1], audit
-    assert audit["unverified"] == [3, 4] and audit["complete"] is False, audit
+    assert audit["unverified"] == [2, 3, 4] and audit["complete"] is False, audit
     assert "- `a/x.py:3` — Grenze falsch [unklar]" in kit.render_report(directory).splitlines()
     kit.merge(directory)
     kit.write_report(directory)
@@ -9446,7 +9456,7 @@ def test_cp8r2_f2_old_verdicts_without_recorded_higher_number_wins(tmp_path):
         os.utime(folder / name, (moment, moment))
     kit.merge(directory)
     assert _cp8_verdicts(directory)[0] == ("a/x.py", "unklar")
-    for number in (3, 4):
+    for number in (2, 3, 4):
         assert _cp8_give(kit, root, tmp_path, run, number, {"urteil": "unklar"}) == 0
     kit.merge(directory)
     os.utime(folder / "2.json", (now + 50, now + 50))
@@ -9760,3 +9770,291 @@ def test_finding_fields_stored_result_without_them_stays_readable(tmp_path):
     assert kit._clean_finding(old, 1, tmp_path) == old
     with pytest.raises(kit.KitError, match="ist keines von"):
         kit._clean_finding({**old, "kind": "bug"}, 1, tmp_path)
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil D: merge mit ULID, Fingerabdruck, Belegstufe; Vereinigen nach kind und rule
+# --------------------------------------------------------------------------
+
+STAMP_SOURCE = ("def total(rows):\n    count = 0\n    for row in rows:\n        count += row\n    return count\n"
+                "\n\nclass Rechner:\n    def summe(self, rows):\n        return total(rows)\n")
+ULID_RE = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
+
+
+def _stamp_run(kit, tmp_path, findings, files=None, verify=False):
+    root = tmp_path / "repo"
+    root.mkdir()
+    after = files or {"src/a.py": STAMP_SOURCE}
+    _commit_repo(root, {rel: "" for rel in after}, after)
+    plan = kit.build_plan(root, "base..HEAD", "standard", "bugs", None, False, verify=verify or None)
+    directory = _run_path(root, plan)
+    _rec(kit, directory, "p1", "/code-review", _payload(tmp_path, findings))
+    return root, plan["_meta"]["run"], directory
+
+
+def test_ulid_fingerprint_evidence_level_come_from_merge(tmp_path):
+    kit = _kit()
+    for kind in kit.FINDING_KINDS:
+        assert kit._triage_fields({"kind": kind, "spec_gap": False, "rule": "ERR-01"}, "Fund 1", True)["kind"] == kind
+    root, run, directory = _stamp_run(kit, tmp_path, [_field_finding(line=4)])
+    (finding,) = kit.merge(directory)["findings"]
+    assert ULID_RE.fullmatch(finding["id"])
+    assert finding["fingerprint"] == "fehler|src/a.py|total"
+    assert finding["evidence_level"] == "C" and finding["kind"] == "fehler"
+    assert (finding["spec_gap"], finding["origin"], finding["severe"]) == (False, "diff", False)
+    stored = json.loads((directory / "findings.json").read_text(encoding="utf-8"))["findings"][0]
+    assert re.search(r'"evidence_level":\s*"[BC]"', json.dumps(stored))
+
+
+def test_ulid_is_the_same_on_a_second_merge_and_differs_per_finding(tmp_path):
+    kit = _kit()
+    root, run, directory = _stamp_run(kit, tmp_path, [_field_finding(line=4), _field_finding(line=10, summary="zweiter")])
+    first = [f["id"] for f in kit.merge(directory)["findings"]]
+    second = [f["id"] for f in kit.merge(directory)["findings"]]
+    assert first == second and len(set(first)) == 2
+    assert kit.new_ulid() != kit.new_ulid() and ULID_RE.fullmatch(kit.new_ulid())
+
+
+def test_fingerprint_names_the_innermost_definition_or_is_null(tmp_path):
+    kit = _kit()
+    findings = [_field_finding(line=10, summary="in der Methode"), _field_finding(line=6, summary="zwischen den Definitionen"),
+                _field_finding(line=None, summary="ohne Zeile")]
+    root, run, directory = _stamp_run(kit, tmp_path, findings)
+    by_summary = {f["summary"]: f["fingerprint"] for f in kit.merge(directory)["findings"]}
+    assert by_summary == {"in der Methode": "fehler|src/a.py|Rechner.summe",
+                          "zwischen den Definitionen": None, "ohne Zeile": None}
+
+
+def test_fingerprint_for_typescript_delphi_and_unknown_language():
+    kit = _kit()
+    ts = b"import { x } from './x';\n\nexport function total(rows) {\n  return 1;\n}\n\nconst load = async () => {\n  return 2;\n};\n"
+    assert kit._enclosing_symbol("web/a.ts", ts, 4) == "total"
+    assert kit._enclosing_symbol("web/a.ts", ts, 8) == "load"
+    assert kit._enclosing_symbol("web/a.ts", ts, 1) is None
+    pas = b"unit U;\ninterface\nimplementation\nprocedure TForm1.Rechne;\nbegin\n  X := 1;\nend;\nend.\n"
+    assert kit._enclosing_symbol("src/U.pas", pas, 6) == "TForm1.Rechne"
+    assert kit._enclosing_symbol("src/a.go", b"func total() {}\n", 1) is None
+    assert kit._enclosing_symbol("src/a.py", b"def kaputt(:\n", 1) is None
+
+
+def test_merge_joins_only_findings_of_the_same_kind_and_rule(tmp_path):
+    kit = _kit()
+    findings = [
+        _field_finding(line=2, summary="Fehler A"),
+        _field_finding(line=3, summary="Regel", kind="regelverstoss", rule="ERR-01"),
+        _field_finding(line=4, summary="Fehler B"),
+        _field_finding(line=4, summary="Regel wieder", kind="regelverstoss", rule="ERR-01"),
+        _field_finding(line=5, summary="andere Regel", kind="regelverstoss", rule="NAM-01"),
+    ]
+    root, run, directory = _stamp_run(kit, tmp_path, findings)
+    merged = kit.merge(directory)["findings"]
+    assert [(f["line"], f["kind"], f.get("rule"), len(f["sources"])) for f in merged] == [
+        (2, "fehler", None, 2), (3, "regelverstoss", "ERR-01", 2), (5, "regelverstoss", "NAM-01", 1)]
+    assert kit.audit(directory, None)["lost_findings"] == []
+
+
+def test_merged_finding_takes_spec_gap_severe_and_origin_from_its_sources():
+    kit = _kit()
+    old = {"kind": "fehler", "spec_gap": False, "origin": "vorbestehend"}
+    assert kit._merged_triage_fields([dict(old, spec_gap=True, severe=True, value=7), dict(old, origin="diff")]) == {
+        "kind": "fehler", "spec_gap": True, "origin": "diff", "severe": True, "value": 7}
+    assert kit._merged_triage_fields([old, old])["origin"] == "vorbestehend"
+    assert kit._merged_triage_fields([{"kind": "fehler", "spec_gap": False}])["origin"] == "diff"
+    assert kit._merged_triage_fields([{"file": "a.py", "summary": "aus einem alten Lauf"}]) == {"kind": None}
+
+
+def test_evidence_level_is_b_only_after_a_confirming_verdict(tmp_path):
+    kit = _kit()
+    findings = [_field_finding(line=4), _field_finding(line=10, summary="zweiter")]
+    root, run, directory = _stamp_run(kit, tmp_path, findings, verify=True)
+    kit.merge(directory)
+    assert [p.name for p in kit.write_verify(directory)] == ["1.md", "2.md"]
+    assert _cp8_give(kit, root, tmp_path, run, 1, {"urteil": "bestätigt", "beleg": "src/a.py:4"}) == 0
+    assert _cp8_give(kit, root, tmp_path, run, 2, {"urteil": "unklar", "beleg": "fehlt"}) == 0
+    before = [f["id"] for f in json.loads((directory / "findings.json").read_text(encoding="utf-8"))["findings"]]
+    merged = kit.merge(directory)["findings"]
+    assert [(f["verdict"], f["evidence_level"]) for f in merged] == [("bestätigt", "B"), ("unklar", "C")]
+    assert [f["id"] for f in merged] == before
+    audit = kit.audit(directory, None)
+    assert audit["forged_verdicts"] == [] and audit["lost_findings"] == [] and audit["unverified"] == []
+
+
+def test_finding_with_evidence_gets_a_verify_order_like_any_other(tmp_path):
+    kit = _kit()
+    findings = [_field_finding(line=4, evidence="src/a.py:4 zählt doppelt"), _field_finding(line=10, summary="zweiter")]
+    root, run, directory = _stamp_run(kit, tmp_path, findings, verify=True)
+    kit.merge(directory)
+    assert [p.name for p in kit.write_verify(directory)] == ["1.md", "2.md"]
+    assert kit.audit(directory, None)["unverified"] == [1, 2]
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil E: Fokus quality in Teil-Paketen
+# --------------------------------------------------------------------------
+
+REPORT_BASE = ("def total(rows):\n    return sum(row.amount for row in rows)\n")
+REPORT_COPY = REPORT_BASE + ("\n\ndef total_copy(rows):\n    return sum(row.amount for row in rows)\n")
+parts_mod = load_script("skills/deep-review/scripts/parts.py")
+
+
+def _quality_repo(tmp_path, before, after, name="repo"):
+    root = tmp_path / name
+    root.mkdir()
+    return _commit_repo(root, before, after)
+
+
+def _quality_plan_of(kit, root, **kwargs):
+    plan = kit.build_plan(root, "base..HEAD", "standard", "quality", None, False, **kwargs)
+    return plan, plan["_meta"]["run"], _run_path(root, plan)
+
+
+def test_quality_parts_consume_part_conditions_for_an_added_function():
+    diff = ("diff --git a/src/report.py b/src/report.py\n--- a/src/report.py\n+++ b/src/report.py\n"
+            "@@ -2,0 +3,2 @@\n+def total_copy(rows):\n+    return 1\n")
+    assert {p["name"]: p["runs"] for p in parts_mod.part_conditions(diff, None)} == {
+        "struktur": False, "kopplung": False, "duplizierung": True}
+    assert "DUP-01" in parts_mod.part_rules("duplizierung", ["src/report.py"])["ids"]
+
+
+def test_quality_parts_follow_conditions_and_cut_part_packets(tmp_path):
+    kit = _kit()
+    assert "struktur" in kit.FINDING_KINDS and kit.PART_KIND == "struktur"
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE, "README.md": "# x\n"},
+                         {"src/report.py": REPORT_COPY, "README.md": "# y\n"})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert {p["name"]: p["runs"] for p in plan["parts"]} == {"struktur": False, "kopplung": False, "duplizierung": True}
+    assert all(set(p) == {"name", "runs", "reason"} and p["reason"] for p in plan["parts"])
+    (packet,) = plan["packets"]
+    assert (packet["id"], packet["part"], packet["files"], packet["rules"]) == (
+        "duplizierung-p1", "duplizierung", ["src/report.py"], ["DUP-01"])
+    assert plan["mode"] == "path" and plan["focus"] == "quality" and ".." in plan["quality_range"]
+    assert "--focus quality" in plan["_meta"]["generated"] and "--path" not in plan["_meta"]["generated"]
+    raw = (directory / "plan.json").read_text(encoding="utf-8")
+    assert re.search(r'"name":\s*"duplizierung",\s*"runs":\s*true', raw)
+    assert re.search(r'"name":\s*"kopplung",\s*"runs":\s*false', raw)
+
+
+def test_quality_parts_new_source_file_runs_struktur_too(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"README.md": "# x\n"},
+                         {"src/new.py": "import os\n\n\ndef where():\n    return os.getcwd()\n"})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert [p["id"] for p in plan["packets"]] == ["struktur-p1", "kopplung-p1", "duplizierung-p1"]
+    assert plan["split"] is True
+
+
+def test_quality_parts_none_due_creates_no_run(tmp_path, capsys):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_BASE + "LIMIT = 3\n"})
+    with pytest.raises(kit.NoPartsDue, match="keine Teilprüfung fällig"):
+        kit.build_plan(root, "base..HEAD", "standard", "quality", None, False)
+    assert _cli(kit, root, "plan", "--range", "base..HEAD", "--focus", "quality") == 0
+    out = capsys.readouterr().out
+    assert "keine Teilprüfung fällig" in out and "Teil duplizierung: läuft nicht" in out and "Lauf:" not in out
+    cache = root / ".skills" / "cache" / "deep-review"
+    assert not cache.is_dir() or not [p for p in cache.iterdir() if p.is_dir()]
+
+
+def test_quality_parts_metrics_only_at_head_with_a_clean_worktree(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["metrics"] == "erhoben"
+    metrics = json.loads((directory / "metrics.json").read_text(encoding="utf-8"))
+    assert metrics["_meta"]["skill"] == "code-standards" and metrics["files_checked"] == 1
+    assert not (root / ".skills" / "cache" / "code-standards").exists()
+    assert git(root, "status", "--porcelain").strip() in ("", "?? .skills/")
+    (root / "src" / "report.py").write_text(REPORT_COPY + "X = 1\n", encoding="utf-8")
+    dirty, _, dirty_dir = _quality_plan_of(kit, root)
+    assert dirty["metrics"] == "Messwerte nicht erhoben — der Arbeitsbaum weicht vom Ziel ab"
+    assert not (dirty_dir / "metrics.json").exists()
+    assert {p["name"]: p["runs"] for p in dirty["parts"]}["duplizierung"] is True
+
+
+def test_quality_parts_prompt_names_rules_metrics_and_the_part_text(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    kit.write_counterparts(root, run)
+    prompt = (directory / "packets" / "duplizierung-p1.prompt.md").read_text(encoding="utf-8")
+    assert "Teilprüfung `duplizierung`" in prompt and "ausschließlich auf doppelte Fach- oder Hilfslogik" in prompt
+    assert "## Regeln" in prompt and "- **DUP-01** " in prompt and "**ERR-01**" not in prompt
+    assert "## Messwerte" in prompt and "Keine Größenmeldung in den Dateien dieses Pakets." in prompt
+    assert '"rule": "<Regel-ID>", "origin": "diff"' in prompt and "`kind` setzt das Skript auf `struktur`" in prompt
+    assert prompt.rstrip().splitlines()[-1].startswith("Paket-Marke: ")
+
+
+def _part_result(kit, root, run, **fields):
+    plan = kit._ensure_markers(root, run)
+    finding = {"file": "src/report.py", "line": 5, "summary": "Kopie von total", "failure_scenario": None,
+               "rule": "DUP-01", "origin": "diff", "value": 2}
+    finding.update(fields)
+    finding = {name: value for name, value in finding.items() if value is not ...}
+    return {"marke": plan["packets"][0]["marker"], "stufe": kit.plan_level(plan), "findings": [finding]}
+
+
+def test_quality_parts_record_sets_kind_and_checks_the_rule_of_the_order(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    kit.write_counterparts(root, run)
+    for fields, message in (({"rule": "ERR-01"}, "steht nicht im Auftrag"), ({"rule": ...}, "steht nicht im Auftrag"),
+                            ({"origin": ...}, "ohne origin"), ({"line": None}, "ohne line"),
+                            ({"value": ...}, "ohne value und ohne failure_scenario")):
+        with pytest.raises(kit.KitError, match=message):
+            kit.record(directory, "duplizierung-p1", "/code-review",
+                       _payload(tmp_path, _part_result(kit, root, run, **fields), "bad.json"))
+    assert not (directory / "results" / "duplizierung-p1.json").exists()
+    kit.record(directory, "duplizierung-p1", "/code-review",
+               _payload(tmp_path, _part_result(kit, root, run, kind="fehler"), "ok.json"))
+    (stored,) = _stored(directory, "duplizierung-p1")
+    assert (stored["kind"], stored["rule"], stored["origin"], stored["spec_gap"], stored["value"]) == (
+        "struktur", "DUP-01", "diff", False, 2)
+    (merged,) = kit.merge(directory)["findings"]
+    assert re.search(r'"rule":\s*"DUP-01"', json.dumps(merged)) and merged["kind"] == "struktur"
+    assert merged["fingerprint"] == "struktur|src/report.py|total_copy"
+    kit.write_report(directory) if hasattr(kit, "write_report") else None
+    audit = kit.audit(directory, None)
+    assert audit["missing"] == [] and audit["lost_findings"] == []
+
+
+def test_quality_parts_do_not_combine_with_since(tmp_path, capsys):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert _cli(kit, root, "plan", "--range", "base..HEAD", "--focus", "quality", "--since", run) == 1
+    assert "--since gilt nicht mit Teilprüfungen" in capsys.readouterr().err
+
+
+def test_quality_parts_fall_back_without_code_standards(tmp_path, monkeypatch, capsys):
+    kit = _kit()
+    module = kit._load_parts()
+    module.CODE_STANDARDS_SCRIPT = tmp_path / "fehlt" / "check_conventions.py"
+    monkeypatch.setattr(kit, "_load_parts", lambda: module)
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["mode"] == "range" and "parts" not in plan and [p["id"] for p in plan["packets"]] == ["p1"]
+    assert plan["quality_note"] == "ohne Regel-IDs — code-standards fehlt"
+    kit.write_counterparts(root, run)
+    prompt = (directory / "packets" / "p1.prompt.md").read_text(encoding="utf-8")
+    assert "ausschließlich auf Wartbarkeit" in prompt and "## Regeln" not in prompt
+    assert _cli(kit, root, "plan", "--range", "base..HEAD", "--focus", "quality") == 0
+    assert "Fokus quality: ohne Regel-IDs — code-standards fehlt" in capsys.readouterr().out
+
+
+def test_quality_parts_missing_script_falls_back_too(tmp_path, monkeypatch):
+    kit = _kit()
+    monkeypatch.setattr(kit, "PARTS_SCRIPT", tmp_path / "fehlt" / "parts.py")
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, _, _ = _quality_plan_of(kit, root)
+    assert plan["quality_note"] == "ohne Regel-IDs — code-standards fehlt" and plan["mode"] == "range"
+
+
+def test_quality_parts_prompt_of_a_bug_packet_asks_for_kind_and_spec_gap(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan = kit.build_plan(root, "base..HEAD", "standard", "bugs", None, False)
+    kit.write_counterparts(root, plan["_meta"]["run"])
+    prompt = (_run_path(root, plan) / "packets" / "p1.prompt.md").read_text(encoding="utf-8")
+    assert '"kind": "fehler", "spec_gap": false' in prompt
+    assert "`kind` ist je Fund Pflicht" in prompt and "`spec_gap` ist je Fund Pflicht" in prompt
