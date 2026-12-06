@@ -10163,3 +10163,27 @@ def test_evals_and_fixtures_spec30(tmp_path, capsys):
         merged = json.loads((directory / "findings.json").read_text(encoding="utf-8"))["findings"]
         assert [(f["kind"], f["evidence_level"]) for f in merged] == [("fehler", "C")] * len(findings)
         capsys.readouterr()
+
+
+def test_quality_report_names_the_missing_rules(tmp_path, monkeypatch):
+    """Spec 30, Teil E: Plan und Bericht sagen „ohne Regel-IDs — code-standards fehlt“. Der
+    Bericht sagt es in der Zeile Hinweise; mit code-standards steht der Vermerk nicht da."""
+    kit = _kit()
+    with_rules = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY}, name="mit")
+    _, _, directory = _quality_plan_of(kit, with_rules)
+    assert "ohne Regel-IDs" not in kit.render_report(directory)
+
+    module = kit._load_parts()
+    module.CODE_STANDARDS_SCRIPT = tmp_path / "fehlt" / "check_conventions.py"
+    monkeypatch.setattr(kit, "_load_parts", lambda: module)
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY}, name="ohne")
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["quality_note"] == kit.QUALITY_WITHOUT_RULES
+    kit.write_counterparts(root, run)
+    assert _cli_record(kit, root, run, "p1", _payload(tmp_path, [])) == 0
+    kit.merge(directory)
+    text = kit.render_report(directory)
+    assert f"- Hinweise: Fokus quality: {kit.QUALITY_WITHOUT_RULES}\n" in text, text
+    kit.write_report(directory)
+    data = kit.audit(directory, None)
+    assert data["report_mismatch"] == [] and data["complete"] is True, data

@@ -8160,8 +8160,9 @@ def _one_line(text) -> str:
 
 def _notes_text(plan: dict) -> str:
     """`- Hinweise:` je Eintrag von `notes`: `<paket> <kind>`, Dateien in Klammern, mit `; `
-    getrennt, gleiche Einträge einmal; ohne Hinweis `keine`."""
-    parts = []
+    getrennt, gleiche Einträge einmal; ohne Hinweis `keine`. Lief der Fokus quality ohne
+    Teilprüfungen, steht `quality_note` des Plans voran (`Fokus quality: ohne Regel-IDs — …`)."""
+    parts = [f"Fokus quality: {plan['quality_note']}"] if plan.get("quality_note") else []
     for note in plan.get("notes") or []:
         part = f"{note['packet']} {note['kind']}"
         if note.get("files"):
