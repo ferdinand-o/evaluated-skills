@@ -2079,6 +2079,88 @@ def check_header(text: str) -> str | None:
 
 
 AUFTRAG_LINE_RE = re.compile(r"^\*\*Auftrag:\*\*\s*\S", re.MULTILINE)
+
+# Schema 2 (Spec 30, Teil B): Die Drei stammt aus der Bewertung 4.3; gezählt werden
+# `Create` und `Modify`, nicht `Test`.
+HOTSPOT_MIN_TASKS = 3
+MODULE_CUT_MIN_NEW_FILES = 2
+PLAN_SCHEMA_RE = re.compile(r"\|\s*schema:\s*(\d+)\s*\|")
+HOTSPOT_LINE_RE = re.compile(r"^\s*-\s*Hotspot:\s*`([^`]+)`\s*[—–-]+\s*\S", re.MULTILINE)
+TEST_PATH_RE = re.compile(r"(^|/)(tests?|__tests__|spec)/|(^|/)test_[^/]*$|(_test|\.test|\.spec)\.[^./]+$", re.IGNORECASE)
+WRITE_VERBS = ("Create", "Modify")
+
+
+def plan_schema(text: str) -> int | None:
+    """Die Schemanummer aus der Kopfzeile; None ohne Kopfzeile von impl-plan oder work-plan."""
+    for line in text.splitlines():
+        if line.strip():
+            if not PLAN_HEADER_RE.match(line.strip()):
+                return None
+            return int(PLAN_SCHEMA_RE.search(line).group(1))
+    return None
+
+
+def _is_test_path(path: str) -> bool:
+    return bool(TEST_PATH_RE.search(path.replace("\\", "/")))
+
+
+def _written_code_files(task: PlanTask, verbs: tuple[str, ...] = WRITE_VERBS) -> list[str]:
+    return [f.path for f in task.files if f.verb in verbs and is_code_file(f.path) and not _is_test_path(f.path)]
+
+
+def schema2_findings(text: str, doc: PlanDoc) -> list[LintFinding]:
+    """Die Regeln, die nur für Pläne ab `schema: 2` gelten: Global Constraints,
+    Hotspot, Modulschnitt, Name, Effort. Ältere Pläne linten wie bisher."""
+    masked = _mask_fenced_blocks(text)
+    findings: list[LintFinding] = []
+
+    if not re.search(r"^## Global Constraints[ \t]*$", masked, re.MULTILINE):
+        findings.append(LintFinding(None, "Global Constraints: Abschnitt `## Global Constraints` fehlt"))
+    elif not doc.global_constraints.strip():
+        findings.append(LintFinding(None, "Global Constraints: Abschnitt `## Global Constraints` ist leer"))
+
+    has_cut = re.search(rf"^{re.escape(MODULE_SECTION)}[ \t]*$", masked, re.MULTILINE) is not None
+    reasoned = [_normalize_parts(path) for path in HOTSPOT_LINE_RE.findall(doc.global_constraints)]
+    touched: dict[str, list[int]] = {}
+    for task in doc.tasks:
+        for path in dict.fromkeys(_written_code_files(task)):
+            touched.setdefault(path, []).append(task.id)
+    for path, task_ids in touched.items():
+        if len(task_ids) < HOTSPOT_MIN_TASKS or module_for(path, doc.modules) or _normalize_parts(path) in reasoned:
+            continue
+        findings.append(LintFinding(None, (
+            f"Hotspot: `{path}` steht in {len(task_ids)} Tasks ({', '.join(map(str, task_ids))}) unter Create oder "
+            f"Modify — nenne die Datei im Modulschnitt oder in einer Zeile `- Hotspot: `{path}` — <Grund>` "
+            "unter Global Constraints"
+        )))
+
+    created = list(dict.fromkeys(path for task in doc.tasks for path in _written_code_files(task, ("Create",))))
+    if len(created) >= MODULE_CUT_MIN_NEW_FILES and not has_cut:
+        findings.append(LintFinding(None, (
+            f"Modulschnitt fehlt: der Plan legt {len(created)} Code-Dateien an "
+            f"({', '.join(f'`{path}`' for path in created)}) und hat keinen Abschnitt `{MODULE_SECTION}`"
+        )))
+    if has_cut:
+        for module in doc.modules:
+            missing = [label for label, value in (("Zuständigkeit", module.responsibility), ("Verbotenes", module.forbidden))
+                       if not value]
+            if missing:
+                findings.append(LintFinding(None, f"Modulschnitt unvollständig: `{module.path}` ohne {' und ohne '.join(missing)}"))
+        for path in touched:
+            if module_for(path, doc.modules) is None:
+                findings.append(LintFinding(None, f"Modulschnitt unvollständig: `{path}` gehört zu keinem Modul"))
+
+    names: dict[str, list[int]] = {}
+    for task in doc.tasks:
+        names.setdefault(task_name(task), []).append(task.id)
+        if task.name is not None and not re.fullmatch(rf"T{task.id}-[^\W_]+", task.name):
+            findings.append(LintFinding(task.id, f"**Name:** {task.name!r} passt nicht auf `T{task.id}-<Wort>`"))
+        if task.effort is not None and task.effort.lower() not in EFFORTS:
+            findings.append(LintFinding(task.id, f"**Effort:** {task.effort!r} ist keiner von {', '.join(EFFORTS)}"))
+    for name, task_ids in names.items():
+        if len(task_ids) > 1:
+            findings.append(LintFinding(None, f"Name `{name}` ist doppelt vergeben (Tasks {', '.join(map(str, task_ids))})"))
+    return findings
 FEATURE_SPEC_HEADER_RE = re.compile(r"^<!--\s*skill:\s*feature-spec\s*\|")
 
 
@@ -2358,6 +2440,9 @@ def lint_report(
                         findings.append(LintFinding(None, f"Eval-ID `{eval_id}` aus evals/{skill}/evals.json fehlt in der Spec"))
     elif skill:
         findings.append(LintFinding(None, f"--skill {skill} ohne Spec: Abgleich evals/{skill}/evals.json ↔ Spec nicht möglich"))
+
+    if (plan_schema(text) or 0) >= 2:
+        findings.extend(schema2_findings(text, doc))
 
     for m in PLACEHOLDER_RE.finditer(masked):
         line_no = masked.count("\n", 0, m.start()) + 1

@@ -3298,3 +3298,128 @@ def test_rules_block_generate_names_the_state_and_exits_zero_when_missing(tmp_pa
     task_file = next((tmp_path / "tasks").glob("task-1-*.md")).read_text(encoding="utf-8")
     assert "ungeprüft — code-standards fehlt" in task_file
     assert re.search(r'"rules":\s*"missing"', (tmp_path / "tasks" / "gate.json").read_text(encoding="utf-8"))
+
+
+# --------------------------------------------------------------------------
+# Spec 30, Teil B: Lint-Regeln für Pläne im Schema 2
+# --------------------------------------------------------------------------
+
+
+def _schema2_task(number, files, name=None, effort=None, title=None):
+    head = "".join(f"**{label}:** {value}\n" for label, value in (("Name", name), ("Effort", effort)) if value)
+    lines = "\n".join(f"- {verb}: `{path}`" for verb, path in files)
+    return (f"### Task {number}: {title or f'Schritt{number} bauen'}\n\n{head}\n**Files:**\n{lines}\n\n"
+            "**Interfaces:**\n- Consumes: (nichts Neues)\n- Produces: (nichts Neues)\n\n"
+            "- [ ] **Step 1: Schreiben**\n\n")
+
+
+def _schema2_plan(tasks, constraints="- Fehler als Ausnahme.\n", modules="", schema=2, header=True):
+    head = f"<!-- skill: work-plan | schema: {schema} | generated: von Hand -->\n\n" if header else ""
+    section = f"## Global Constraints\n\n{constraints}\n" if constraints is not None else ""
+    verify = ("### Task 99: Verifikation\n\n**Files:**\n- Modify: `docs/log.md`\n\n**Interfaces:**\n"
+              "- Consumes: (nichts Neues)\n- Produces: (nichts Neues)\n\n- [ ] **Step 1: Prüfbefehl** — `pytest`.\n")
+    return f"{head}# Plan\n\n**Goal:** Ziel.\n\n**Auftrag:** bauen.\n\n{section}{modules}{''.join(tasks)}{verify}"
+
+
+def _schema2_messages(plan):
+    return [f.render() for f in ptt.lint_plan(plan)]
+
+
+HOTSPOT_TASKS = [
+    _schema2_task(1, [("Create", "src/manager.py"), ("Test", "tests/test_manager.py")]),
+    _schema2_task(2, [("Modify", "src/manager.py"), ("Modify", "tests/test_manager.py")]),
+    _schema2_task(3, [("Modify", "src/manager.py"), ("Modify", "tests/test_manager.py")]),
+]
+MANAGER_ROW = ("## Modulschnitt\n\n| Modul | Zuständigkeit | Verboten | Schnittstelle | Abhängigkeiten |\n"
+               "| --- | --- | --- | --- | --- |\n| `src/manager.py` | verteilt Sessions | kein SQL | | |\n\n")
+
+
+def test_schema2_consumes_parse_modulschnitt_on_two_modules():
+    table = MANAGER_ROW + "| `src/store.py` | speichert | keine Fachregel | | |\n"
+    assert [m.path for m in ptt.parse_modulschnitt(table)] == ["src/manager.py", "src/store.py"]
+    assert ptt.HOTSPOT_MIN_TASKS == 3 and ".md" in ptt.NON_CODE_SUFFIXES and "max" in ptt.EFFORTS
+
+
+def test_schema2_clean_plan_has_no_finding():
+    plan = _schema2_plan([_schema2_task(1, [("Create", "src/a.py")], name="T1-Parser", effort="high")])
+    assert _schema2_messages(plan) == []
+
+
+def test_schema2_global_constraints_missing_or_empty():
+    task = [_schema2_task(1, [("Create", "src/a.py")])]
+    assert any("Global Constraints" in m and "fehlt" in m for m in _schema2_messages(_schema2_plan(task, constraints=None)))
+    assert any("Global Constraints" in m and "leer" in m for m in _schema2_messages(_schema2_plan(task, constraints="")))
+
+
+def test_schema2_hotspot_without_cut_or_reason_is_reported():
+    messages = _schema2_messages(_schema2_plan(HOTSPOT_TASKS))
+    hotspot = [m for m in messages if m.startswith("Plan: Hotspot")]
+    assert len(hotspot) == 1 and "src/manager.py" in hotspot[0] and "3 Tasks" in hotspot[0]
+    assert not any("tests/test_manager.py" in m for m in messages)
+
+
+def test_schema2_hotspot_needs_three_tasks():
+    assert not any("Hotspot" in m for m in _schema2_messages(_schema2_plan(HOTSPOT_TASKS[:2])))
+
+
+def test_schema2_hotspot_is_quiet_with_module_row_or_reason_line():
+    assert not any("Hotspot" in m for m in _schema2_messages(_schema2_plan(HOTSPOT_TASKS, modules=MANAGER_ROW)))
+    reason = "- Fehler als Ausnahme.\n- Hotspot: `src/manager.py` — einziger Einstieg, wird in Task 3 geteilt\n"
+    assert not any("Hotspot" in m for m in _schema2_messages(_schema2_plan(HOTSPOT_TASKS, constraints=reason)))
+    bare = "- Hotspot: `src/manager.py`\n"
+    assert any("Hotspot" in m for m in _schema2_messages(_schema2_plan(HOTSPOT_TASKS, constraints=bare)))
+
+
+def test_schema2_hotspot_ignores_docs_and_test_lines():
+    tasks = [_schema2_task(n, [("Modify", "docs/notes.md"), ("Test", "src/checks.py")]) for n in (1, 2, 3)]
+    assert not any("Hotspot" in m for m in _schema2_messages(_schema2_plan(tasks)))
+
+
+def test_schema2_modulschnitt_missing_with_two_new_code_files():
+    tasks = [_schema2_task(1, [("Create", "src/a.py"), ("Create", "src/b.py"), ("Create", "tests/test_a.py")])]
+    messages = _schema2_messages(_schema2_plan(tasks))
+    assert any(m.startswith("Plan: Modulschnitt fehlt") and "src/a.py" in m and "src/b.py" in m for m in messages)
+    one = [_schema2_task(1, [("Create", "src/a.py"), ("Create", "tests/test_a.py"), ("Create", "docs/a.md"), ("Modify", "src/c.py")])]
+    assert not any("Modulschnitt" in m for m in _schema2_messages(_schema2_plan(one)))
+
+
+def test_schema2_modulschnitt_incomplete_row_and_unassigned_file():
+    rows = ("## Modulschnitt\n\n| Modul | Zuständigkeit | Verboten |\n| --- | --- | --- |\n"
+            "| `src/a.py` | rechnet | |\n| `src/b.py` | | kein SQL |\n\n")
+    tasks = [_schema2_task(1, [("Create", "src/a.py"), ("Create", "src/b.py"), ("Modify", "src/c.py"), ("Modify", "tests/test_c.py")])]
+    messages = _schema2_messages(_schema2_plan(tasks, modules=rows))
+    assert any("Modulschnitt unvollständig" in m and "src/a.py" in m and "Verbotenes" in m for m in messages)
+    assert any("Modulschnitt unvollständig" in m and "src/b.py" in m and "Zuständigkeit" in m for m in messages)
+    assert any("Modulschnitt unvollständig" in m and "src/c.py" in m and "keinem Modul" in m for m in messages)
+    assert not any("tests/test_c.py" in m for m in messages)
+
+
+def test_schema2_name_must_match_task_id_and_be_unique():
+    wrong = _schema2_plan([_schema2_task(1, [("Create", "src/a.py")], name="T2-Parser")])
+    assert any(m.startswith("Task 1: **Name:**") for m in _schema2_messages(wrong))
+    shape = _schema2_plan([_schema2_task(1, [("Create", "src/a.py")], name="Parser bauen")])
+    assert any(m.startswith("Task 1: **Name:**") for m in _schema2_messages(shape))
+    twice = _schema2_plan([_schema2_task(1, [("Create", "src/a.py")], name="T1-Parser"),
+                           _schema2_task(2, [("Modify", "src/a.py")], name="T1-Parser")])
+    assert any("T1-Parser" in m and "doppelt" in m for m in _schema2_messages(twice))
+
+
+def test_schema2_effort_outside_the_list_is_reported():
+    plan = _schema2_plan([_schema2_task(1, [("Create", "src/a.py")], effort="riesig")])
+    assert any(m.startswith("Task 1: **Effort:**") and "riesig" in m for m in _schema2_messages(plan))
+
+
+def test_schema2_rules_stay_silent_for_schema_one_and_without_header():
+    tasks = HOTSPOT_TASKS + [_schema2_task(4, [("Create", "src/x.py"), ("Create", "src/y.py")], name="Falsch", effort="riesig")]
+    for plan in (_schema2_plan(tasks, constraints=None, schema=1), _schema2_plan(tasks, constraints=None, header=False)):
+        messages = _schema2_messages(plan)
+        for word in ("Hotspot", "Modulschnitt", "Global Constraints", "**Name:**", "**Effort:**"):
+            assert not any(word in m for m in messages), (word, messages)
+
+
+def test_schema2_lint_json_carries_the_hotspot_message(tmp_path):
+    plan_path = tmp_path / "plan.md"
+    plan_path.write_text(_schema2_plan(HOTSPOT_TASKS), encoding="utf-8")
+    out = tmp_path / "lint.json"
+    assert ptt.main(["lint", str(plan_path), "--out", str(out)]) == 1
+    assert re.search(r'"message":\s*"Hotspot[^"]*src/manager\.py', out.read_text(encoding="utf-8"))
