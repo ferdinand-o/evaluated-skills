@@ -762,7 +762,10 @@ def run_check(repo: Path, paths: list[str] | None, diff_rev: str | None, command
         target = repo / CACHE_DIR / "report.json"
     else:
         target = repo / out
-    _write_json(target, report)
+    try:
+        _write_json(target, report)
+    except OSError as exc:
+        raise UsageError(f"--out: Bericht nicht schreibbar nach {target}: {exc}") from exc
     shown = target.relative_to(repo).as_posix() if target.is_relative_to(repo) else str(target)
     lines.extend(summary_lines(report, code, shown))
     return report, code, lines

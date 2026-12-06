@@ -377,3 +377,20 @@ def test_neighbors_without_skills_root_is_a_fixture_error(tmp_path):
 def test_fixture_without_neighbors_installs_only_the_skill(tmp_path):
     ws = prepare(tmp_path / "ws", make_skill(tmp_path), make_fixture(tmp_path), skills_root=tmp_path / "skills")
     assert sorted(p.name for p in (ws.root / ".claude" / "skills").iterdir()) == ["handoff"]
+
+
+def test_neighbors_named_twice_are_installed_once_without_warning(tmp_path, capsys):
+    make_skill(tmp_path, "code-standards")
+    fixture = make_neighbor_fixture(tmp_path, ["code-standards", "code-standards"])
+    prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills")
+    assert "Warnung" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("with_skill", [True, False])
+def test_neighbors_naming_the_tested_skill_is_a_fixture_error(tmp_path, with_skill):
+    skill = make_skill(tmp_path)
+    fixture = make_neighbor_fixture(tmp_path, ["handoff"])
+    with pytest.raises(WorkspaceError, match="neighbors.*geprüfte Skill"):
+        prepare(tmp_path / "ws", skill if with_skill else None, fixture,
+                skills_root=tmp_path / "skills", tested="handoff")
+    assert not (tmp_path / "ws" / ".claude" / "skills" / "handoff").exists()

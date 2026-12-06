@@ -123,8 +123,10 @@ def _apply_commits(root: Path, commits: object) -> None:
             _git(root, "tag", tag)
 
 
-def _neighbor_dirs(manifest: dict, skills_root: Path | None) -> list[Path]:
-    """Die Skill-Ordner, die `"neighbors"` in fixture.json neben die geprüfte Skill legt."""
+def _neighbor_dirs(manifest: dict, skills_root: Path | None, tested: str | None) -> list[Path]:
+    """Die Skill-Ordner, die `"neighbors"` in fixture.json neben die geprüfte Skill legt,
+    je Name einmal. Die geprüfte Skill selbst ist kein Nachbar: Im Lauf ohne Skill läge sie
+    sonst doch im Workspace."""
     names = manifest.get("neighbors")
     if names is None:
         return []
@@ -134,9 +136,11 @@ def _neighbor_dirs(manifest: dict, skills_root: Path | None) -> list[Path]:
     if skills_root is None:
         raise WorkspaceError(f"{where} verlangt den Ordner skills/ (skills_root)")
     found = []
-    for name in names:
+    for name in dict.fromkeys(names):
         if Path(name).name != name or name in (".", ".."):
             raise WorkspaceError(f"{where}: {name!r} ist kein Skill-Name")
+        if name == tested:
+            raise WorkspaceError(f"{where} nennt die geprüfte Skill {name!r}")
         source = Path(skills_root) / name
         if not (source / "SKILL.md").is_file():
             raise WorkspaceError(f"{where}: Skill {name!r} nicht gefunden unter {skills_root}")
@@ -156,7 +160,7 @@ def _install_skill(source: Path, dest: Path) -> None:
 
 
 def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None, *,
-            skills_root: Path | None = None) -> Workspace:
+            skills_root: Path | None = None, tested: str | None = None) -> Workspace:
     """Baue einen frischen Workspace unter `dest` auf und liefere seine Baseline.
 
     `skill_dir=None` ist der Baseline-Workspace für `--without-skill` (Spec 18):
@@ -167,7 +171,9 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None, *,
 
     `"neighbors": ["<skill>", …]` in fixture.json legt weitere Skills aus `skills_root`
     nach `.claude/skills/`, auch im Lauf ohne Skill (Spec 30): Eine Skill, die eine
-    andere als Prozess aufruft, lässt sich sonst nur im Zustand „fehlt“ messen.
+    andere als Prozess aufruft, lässt sich sonst nur im Zustand „fehlt“ messen. `tested`
+    ist der Name der geprüften Skill (im Lauf ohne Skill ist `skill_dir` None); ohne Angabe
+    gilt der Ordnername von `skill_dir`.
     """
     if skill_dir is not None:
         skill_dir = Path(skill_dir)
@@ -193,7 +199,8 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None, *,
         else:
             manifest = {}
         wants_git = bool(manifest.get("git", False))
-        neighbors = _neighbor_dirs(manifest, skills_root)
+        own_name = tested or (Path(skill_dir).name if skill_dir is not None else None)
+        neighbors = _neighbor_dirs(manifest, skills_root, own_name)
         _copytree(
             fixture_dir, dest, what="Fixture",
             dirs_exist_ok=True,
@@ -215,8 +222,7 @@ def prepare(dest: Path, skill_dir: Path | None, fixture_dir: Path | None, *,
         _apply_commits(dest, declared_commits)
 
     for neighbor in neighbors:
-        if skill_dir is None or neighbor.name != skill_dir.name:
-            _install_skill(neighbor, dest)
+        _install_skill(neighbor, dest)
     if skill_dir is not None:
         _install_skill(skill_dir, dest)
 

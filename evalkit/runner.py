@@ -148,7 +148,7 @@ def run_one(
     home_before = _home_skills_state()
     try:
         workspace = prepare(workdir / "ws", None if without_skill else skill_dir, fixture_dir,
-                            skills_root=skill_dir.parent)
+                            skills_root=skill_dir.parent, tested=skill_dir.name)
         transcript = run_agent(ev.prompt, workspace.root, cli=cli, timeout=timeout, permissions=permissions)
         _report_escapes(home_before, _home_skills_state(), ev.id)
         if transcript.exit_code != 0 and "dangerously-skip-permissions" in transcript.stderr:

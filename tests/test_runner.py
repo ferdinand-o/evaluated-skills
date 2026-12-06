@@ -411,4 +411,5 @@ def test_run_one_passes_the_skills_root_for_neighbors(tmp_path, monkeypatch, wit
     run_one(_file_eval(), skill_dir=skill_dir, fixtures_dir=tmp_path / "fixtures", cli="unbenutzt",
             timeout=10, keep=False, without_skill=without_skill)
     assert seen["skills_root"] == tmp_path / "skills"
+    assert seen["tested"] == "handoff"
     assert (seen["skill_dir"] is None) == without_skill

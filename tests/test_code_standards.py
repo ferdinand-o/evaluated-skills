@@ -703,3 +703,11 @@ def test_check_out_keeps_the_exit_code_of_a_finding(tmp_path):
 def test_check_out_report_target_names_cache_without_out():
     args = cc.build_parser().parse_args(["check"])
     assert cc.report_target(args).as_posix() == ".skills/cache/code-standards/report.json"
+
+
+def test_check_out_unwritable_target_is_a_usage_error(tmp_path, capsys):
+    repo = _repo(tmp_path / "repo", {"src/util.py": "def add(a, b):\n    return a + b\n"})
+    blocker = tmp_path / "datei"
+    blocker.write_text("x", encoding="utf-8")
+    code = cc.main(["--repo", str(repo), "check", "--out", str(blocker / "metrics.json")])
+    assert code == cc.EXIT_USAGE and "--out" in capsys.readouterr().err
