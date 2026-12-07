@@ -3576,6 +3576,28 @@ def test_escalate_unknown_task_and_missing_gate_exit_one(tmp_path, capsys):
     assert "generate" in capsys.readouterr().err
 
 
+def test_escalate_with_a_json_fence_in_a_step(tmp_path):
+    fenced = WORK_PLAN_LAYOUT.replace(
+        "- [ ] **Step 1: Schreiben**\n",
+        "- [ ] **Step 1: Schreiben**\n\n  ```json\n  {\"ok\": true}\n  ```\n")
+    out_dir = tmp_path / "tasks"
+    result = ptt.write_tasks(ptt.parse_plan(fenced), "plan.md", out_dir)
+    text = result["task_files"][2].read_text(encoding="utf-8")
+    assert "  ```json" in text and ptt.parse_task_machine_block(text)["task_id"] == 2
+    assert ptt.escalate_task(out_dir, 2) == ("sonnet", "opus")
+    assert ptt.parse_task_machine_block(result["task_files"][2].read_text(encoding="utf-8"))["model"] == "opus"
+
+
+def test_escalate_after_a_renamed_task_uses_the_file_of_the_current_title(tmp_path):
+    out_dir = tmp_path / "tasks"
+    ptt.write_tasks(ptt.parse_plan(WORK_PLAN_LAYOUT), "plan.md", out_dir)
+    renamed = ptt.write_tasks(ptt.parse_plan(WORK_PLAN_LAYOUT.replace("### Task 2: Log schreiben", "### Task 2: Protokoll")),
+                              "plan.md", out_dir)
+    assert len(list(out_dir.glob("task-2-*.md"))) == 2
+    assert ptt.escalate_task(out_dir, 2) == ("sonnet", "opus")
+    assert ptt.parse_task_machine_block(renamed["task_files"][2].read_text(encoding="utf-8"))["model"] == "opus"
+
+
 def test_escalate_cli_reports_old_and_new_model(tmp_path, capsys):
     out_dir, _ = _escalation_setup(tmp_path)
     assert ptt.main(["escalate", "--task", "2", "--out-dir", str(out_dir)]) == 0

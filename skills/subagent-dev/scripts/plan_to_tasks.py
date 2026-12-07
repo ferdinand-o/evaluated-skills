@@ -1015,12 +1015,13 @@ def render_task_file(task: PlanTask, doc: PlanDoc, plan_path: str,
     )
 
 
-MACHINE_BLOCK_RE = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
+MACHINE_BLOCK_RE = re.compile(r"^```json\n(.*?)\n```$", re.DOTALL | re.MULTILINE)
 
 
 def _machine_block_match(text: str) -> re.Match | None:
     """Der Maschinenblock ist der letzte ```json-Zaun der Task-Datei; davor können Steps
-    oder Global Constraints des Plans eigene tragen."""
+    oder Global Constraints des Plans eigene tragen. Beide Zäune stehen am Zeilenanfang:
+    Der Zaun eines Steps ist in der Task-Datei eingerückt und zählt so nicht."""
     matches = list(MACHINE_BLOCK_RE.finditer(text))
     return matches[-1] if matches else None
 
@@ -2147,21 +2148,24 @@ def escalate_task(tasks_dir: Path | str, task_id: int) -> tuple[str, str]:
     if MODELS.index(old) == 0:
         raise EscalateError(f"Task {task_id} läuft schon mit dem höchsten Modell ({old}) — nicht weiter anheben, vorlegen")
     new, reason = MODELS[MODELS.index(old) - 1], f"Eskalation nach {old}"
-    task_files = sorted(tasks_dir.glob(f"task-{task_id}-*.md"))
-    if len(task_files) != 1:
-        raise EscalateError(f"Task {task_id}: {len(task_files)} Task-Dateien unter {tasks_dir} — erst `generate <plan>`")
-    text = task_files[0].read_text(encoding="utf-8")
+    # Der Titel aus gate.json bestimmt die Datei: Nach einem geänderten Titel liegt die alte
+    # Task-Datei noch daneben, denn `generate` räumt sie nicht weg.
+    title = entry.get("title")
+    task_file = tasks_dir / f"task-{task_id}-{_slug(title)}.md" if isinstance(title, str) else None
+    if task_file is None or not task_file.is_file():
+        raise EscalateError(f"Task {task_id}: keine Task-Datei zum Titel {title!r} unter {tasks_dir} — erst `generate <plan>`")
+    text = task_file.read_text(encoding="utf-8")
     try:
         block = parse_task_machine_block(text)
     except (PlanParseError, ValueError) as exc:
-        raise EscalateError(f"{task_files[0]}: Maschinenblock nicht lesbar: {exc}") from exc
+        raise EscalateError(f"{task_file}: Maschinenblock nicht lesbar: {exc}") from exc
     block["model"] = new
     block_json = json.dumps(block, indent=2, ensure_ascii=False)
     span = _machine_block_match(text)
     text = f"{text[:span.start()]}```json\n{block_json}\n```{text[span.end():]}"
     text = re.sub(r"^- Modell: `[^`]*` — .*$", lambda _: f"- Modell: `{new}` — {reason}", text, count=1, flags=re.MULTILINE)
     entry["model"], entry["model_reason"] = new, reason
-    task_files[0].write_text(text, encoding="utf-8")
+    task_file.write_text(text, encoding="utf-8")
     _write_json(gate_path, gate)
     return old, new
 
