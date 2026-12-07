@@ -128,8 +128,9 @@ def test_part_rules_lines_are_verbatim_from_code_standards(tmp_path):
 
 
 def test_rule_allowed_checks_against_the_ids_of_the_order():
-    assert parts.rule_allowed("DUP-01", ["DUP-01"])
-    assert not parts.rule_allowed("ERR-01", ["DUP-01"]) and not parts.rule_allowed(None, ["DUP-01"])
+    assert parts.rule_allowed("DUP-01", {"core": ["DUP-01"]}, "src/a.py")
+    assert not parts.rule_allowed("ERR-01", {"core": ["DUP-01"]}, "src/a.py")
+    assert not parts.rule_allowed(None, {"core": ["DUP-01"]}, "src/a.py")
 
 
 def test_missing_code_standards_is_a_state_not_an_error(monkeypatch, tmp_path):
@@ -180,6 +181,110 @@ def test_part_text_missing_section_is_an_error(tmp_path):
     reference.write_text("# leer\n", encoding="utf-8")
     with pytest.raises(parts.PartsError, match="kopplung"):
         parts.part_text("kopplung", reference)
+
+
+@pytest.mark.parametrize("path, line", [
+    ("src/lib.rs", "pub use crate::db::Pool;"),
+    ("src/lib.rs", "pub(crate) use super::store;"),
+    ("src/lib.rs", "extern crate serde;"),
+    ("src/lib.rs", "mod db;"),
+    ("src/a.ts", "export * from './x';"),
+    ("src/a.ts", "export { a, b } from \"./y\";"),
+    ("src/a.ts", "const loaded = await import('./x');"),
+])
+def test_kopplung_runs_for_reexports_and_imports_inside_a_line(path, line):
+    assert _runs(_diff(path, added=[line]))["kopplung"] is True
+
+
+@pytest.mark.parametrize("path, line", [
+    ("src/a.py", "uses = []"),
+    ("src/a.py", "use = True"),
+    ("src/a.py", "x = require(3)"),
+    ("src/a.py", "    import the rows as they come."),
+    ("src/U.pas", "  use := 1;"),
+    ("src/a.ts", "uses.push(row);"),
+])
+def test_kopplung_ignores_lines_that_are_no_import_in_the_language_of_the_file(path, line):
+    assert _runs(_diff(path, added=[line]))["kopplung"] is False
+
+
+@pytest.mark.parametrize("line", ["Uses SysUtils, Classes;", "USES SysUtils;"])
+def test_kopplung_reads_delphi_uses_in_any_case(line):
+    assert _runs(_diff("src/U.pas", added=[line]))["kopplung"] is True
+
+
+@pytest.mark.parametrize("path, line", [
+    ("src/a.ts", "export const total = (rows: Row[]) => rows.length;"),
+    ("src/a.ts", "const load = async (id) => {"),
+    ("src/a.ts", "const parse = function (text) {"),
+    ("src/a.ts", "  async load(id: string): Promise<Row> {"),
+    ("src/a.ts", "  private static parse(text: string): Row {"),
+    ("src/a.ts", "export abstract class Repository {"),
+    ("src/a.js", "function* rows() {"),
+    ("src/a.rs", "pub const fn limit() -> u32 {"),
+    ("src/a.rs", "unsafe fn raw() {"),
+    ("src/a.rs", "impl Store for Memory {"),
+    ("src/a.rs", "pub(crate) struct Pool {"),
+    ("src/U.pas", "  TFoo = class(TObject)"),
+])
+def test_duplizierung_runs_for_further_definition_forms(path, line):
+    assert _runs(_diff(path, added=[line]))["duplizierung"] is True
+
+
+@pytest.mark.parametrize("path, line", [
+    ("src/a.py", "    class names are kept as written."),
+    ("src/a.py", "    Def total is the sum of all rows."),
+    ("src/a.ts", "  if (rows) {"),
+    ("src/a.ts", "  it('zählt', function () {"),
+    ("src/U.pas", "  TFoo = class;"),
+])
+def test_duplizierung_ignores_prose_and_control_flow(path, line):
+    assert _runs(_diff(path, added=[line]))["duplizierung"] is False
+
+
+def test_source_suffixes_follow_the_languages_of_code_standards():
+    check = load_script("skills/code-standards/scripts/check_conventions.py")
+    assert set(parts.SOURCE_SUFFIXES) == set(check.LANGUAGES)
+    created = _diff("src/a.mts", added=["import { x } from './x.mjs';", "export function total() {"], new=True)
+    assert _runs(created) == {"struktur": True, "kopplung": True, "duplizierung": True}
+
+
+def test_quoted_diff_header_does_not_inherit_the_file_before():
+    name = "specs/Spec 30 \\342\\200\\223 plan.md"
+    quoted = (f'diff --git "a/{name}" "b/{name}"\nnew file mode 100644\n--- /dev/null\n+++ "b/{name}"\n'
+              "@@ -0,0 +1,2 @@\n+import os\n+def neu():\n")
+    diff = _diff("skills/triage.py", added=["X = 2"], removed=["X = 1"]) + quoted
+    assert _runs(diff) == {"struktur": False, "kopplung": False, "duplizierung": False}
+
+
+def test_unmeasured_changed_file_is_named_in_reason_and_metrics_lines():
+    metrics = {"findings": [], "unchecked": [{"file": "src/kaputt.py", "reason": "Syntaxfehler für Python 3.12"}]}
+    conditions = parts.part_conditions(_diff("src/kaputt.py", added=["X = ("]), metrics)
+    structure = next(p for p in conditions if p["name"] == "struktur")
+    assert structure["runs"] is False
+    assert "nicht gemessen — src/kaputt.py: Syntaxfehler für Python 3.12" in structure["reason"]
+    assert parts.metrics_lines(metrics, ["src/kaputt.py"]) == [
+        "- nicht gemessen — src/kaputt.py: Syntaxfehler für Python 3.12"]
+    assert parts.metrics_lines(metrics, ["src/a.py"]) == []
+
+
+def test_rule_allowed_follows_the_language_of_the_file():
+    rules = parts.part_rules("struktur", ["src/a.py", "src/U.pas"])
+    assert "MOD-02" in rules["ids"] and "MOD-02" in rules["sections"]["delphi"]
+    assert parts.rule_allowed("MOD-02", rules["sections"], "src/U.pas")
+    assert not parts.rule_allowed("MOD-02", rules["sections"], "src/a.py")
+    assert parts.rule_allowed("MOD-01", rules["sections"], "src/a.py")
+    assert parts.rule_allowed("ABS-01", rules["sections"], "src/a.py")
+
+
+def test_part_rules_need_one_file_per_suffix_only(monkeypatch):
+    seen = []
+    real_run = parts._run
+    monkeypatch.setattr(parts, "_run", lambda args, repo: seen.append(args) or real_run(args, repo))
+    many = [f"src/modul_{index}.py" for index in range(50)] + ["web/a.ts", "web/b.ts"]
+    rules = parts.part_rules("struktur", many)
+    assert "#### typescript" in rules["text"] and "#### python" in rules["text"]
+    assert seen[0][seen[0].index("--files") + 1:seen[0].index("--out")] == ["src/modul_0.py", "web/a.ts"]
 
 
 def test_parts_is_tier_one_and_imports_no_review_kit():

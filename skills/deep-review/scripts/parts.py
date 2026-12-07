@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 CODE_STANDARDS_SCRIPT = Path(__file__).resolve().parent.parent.parent / "code-standards" / "scripts" / "check_conventions.py"
 PARTS_REFERENCE = Path(__file__).resolve().parent.parent / "references" / "parts.md"
 TIMEOUT_SECONDS = 120
+ARG_CHUNK_CHARS = 8000      # Pfade je Aufruf von `check`, wie `ARG_CHUNK_CHARS` in review_kit.py
 
 # Präfixe der Regel-IDs je Teil: ein erster Schnitt (Spec 30, „Für den Bau zu entscheiden").
 PARTS = {
@@ -33,14 +34,52 @@ PARTS = {
 }
 PART_KIND = "struktur"
 SIZE_CHECKS = ("CS-FILE-SIZE", "CS-CLASS-SIZE", "CS-SVELTE-SCRIPT")
-SOURCE_SUFFIXES = (".py", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".svelte", ".rs", ".pas", ".dpr", ".inc")
+# Sprache je Endung wie `LANGUAGES` in code-standards; nur diese Dateien sind Quelldateien.
+LANGUAGES = {
+    ".py": "python",
+    ".ts": "typescript", ".tsx": "typescript", ".js": "typescript", ".mjs": "typescript",
+    ".jsx": "typescript", ".cjs": "typescript", ".mts": "typescript", ".cts": "typescript",
+    ".svelte": "svelte",
+    ".rs": "rust",
+    ".pas": "delphi", ".dpr": "delphi",
+}
+SOURCE_SUFFIXES = tuple(LANGUAGES)
+# Abschnitte des Regelblocks, deren Regeln für eine Datei der Sprache gelten; `core` und
+# `tests` gelten für jede Datei.
+RULE_SECTIONS = {"svelte": ("svelte", "typescript")}
+COMMON_SECTIONS = ("core", "tests")
 MISSING_NOTE = "ohne Regel-IDs — code-standards fehlt"
 NONE_DUE = "keine Teilprüfung fällig"
 
-IMPORT_RE = re.compile(r"^\s*(import\b|from\s+\S+\s+import\b|use\s|uses\b|.*\brequire\()")
-DEFINITION_RE = re.compile(
-    r"^\s*(?:export\s+(?:default\s+)?|pub(?:\([^)]*\))?\s+)?(?:async\s+)?"
-    r"(?:def|class|function|fn|procedure|constructor|destructor)\s+[A-Za-z_]", re.IGNORECASE)
+RUST_VISIBILITY = r"(?:pub(?:\([^)]*\))?\s+)?"
+TS_IMPORT_RE = re.compile(r"^\s*import\b|^\s*export\b.*\bfrom\s*['\"]|\bimport\s*\(|\brequire\s*\(")
+TS_DEFINITION_RE = re.compile(
+    r"^\s*(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?"
+    r"(?:function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])"
+    r"|^\s*(?:export\s+)?(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*(?::[^=]+)?=\s*(?:async\s+)?"
+    r"(?:function\b|(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>)"
+    r"|^\s*(?:(?:public|private|protected|static|async|override|readonly|abstract|get|set)\s+)*\*?\s*"
+    r"(?!(?:if|for|while|switch|catch|with|return|function)\b)[A-Za-z_$#][\w$]*\s*(?:<[^>]*>)?\s*"
+    r"\([^()]*\)\s*(?::\s*[^{;=]+)?\{\s*$")
+IMPORT_RES = {
+    "python": re.compile(r"^\s*(?:import\s+[\w.]+(?:\s+as\s+\w+)?\s*(?:[,;#]|$)|from\s+[\w.]+\s+import\b)"),
+    "typescript": TS_IMPORT_RE,
+    "svelte": TS_IMPORT_RE,
+    "rust": re.compile(rf"^\s*{RUST_VISIBILITY}(?:use\s|mod\s+\w+\s*;|extern\s+crate\s)"),
+    "delphi": re.compile(r"^\s*uses\b", re.IGNORECASE),
+}
+DEFINITION_RES = {
+    "python": re.compile(r"^\s*(?:async\s+)?(?:def|class)\s+[A-Za-z_]\w*\s*[(:\[]"),
+    "typescript": TS_DEFINITION_RE,
+    "svelte": TS_DEFINITION_RE,
+    "rust": re.compile(
+        rf"^\s*{RUST_VISIBILITY}(?:default\s+)?(?:(?:const|async|unsafe|extern(?:\s+\"[^\"]*\")?)\s+)*"
+        r"(?:fn\s+[A-Za-z_]|(?:struct|enum|trait|union)\s+[A-Za-z_]|impl\b)"),
+    "delphi": re.compile(
+        r"^\s*(?:class\s+)?(?:procedure|function|constructor|destructor|operator)\s+[A-Za-z_]"
+        r"|^\s*[A-Za-z_]\w*(?:<[^>]*>)?\s*=\s*(?:packed\s+)?(?:class|record|interface|object)\b"
+        r"(?!\s*;)(?!\s+of\b)", re.IGNORECASE),
+}
 RULE_LINE_RE = re.compile(r"^- \*\*([A-Z]{2,5}-\d{2})\*\*")
 DIFF_FILE_RE = re.compile(r"^diff --git a/(.+?) b/(.+)$")
 
@@ -53,33 +92,38 @@ def available() -> bool:
     return CODE_STANDARDS_SCRIPT.is_file()
 
 
+def _language(path: str) -> str | None:
+    return LANGUAGES.get(PurePosixPath(path.replace("\\", "/")).suffix.lower())
+
+
 def is_source(path: str) -> bool:
-    return PurePosixPath(path.replace("\\", "/")).suffix.lower() in SOURCE_SUFFIXES
+    return _language(path) is not None
 
 
 def _diff_facts(diff_text: str) -> dict:
-    """Was der Diff zeigt: angelegte Quelldateien, geänderte Dateien, eine Importzeile, ein Definitionskopf."""
+    """Was der Diff zeigt: angelegte Quelldateien, geänderte Dateien, eine Importzeile, ein
+    Definitionskopf. Muster gelten je Sprache der Datei; ein Dateikopf, den `DIFF_FILE_RE`
+    nicht liest (etwa ein Pfad in Anführungszeichen), beendet die vorige Datei."""
     created, changed = [], []
     import_line = definition_line = None
-    current = None
+    current = language = None
     for line in diff_text.splitlines():
-        header = DIFF_FILE_RE.match(line)
-        if header:
-            current = header.group(2)
-            changed.append(current)
+        if line.startswith("diff --git "):
+            header = DIFF_FILE_RE.match(line)
+            current = header.group(2) if header else None
+            language = _language(current) if current is not None else None
+            if current is not None:
+                changed.append(current)
             continue
-        if line.startswith("new file mode") and current is not None:
-            if is_source(current):
-                created.append(current)
+        if line.startswith("new file mode") and language is not None:
+            created.append(current)
             continue
-        if line.startswith(("+++", "---")) or not line.startswith(("+", "-")):
-            continue
-        if current is None or not is_source(current):
+        if line.startswith(("+++", "---")) or not line.startswith(("+", "-")) or language is None:
             continue
         body = line[1:]
-        if import_line is None and IMPORT_RE.match(body):
+        if import_line is None and IMPORT_RES[language].search(body):
             import_line = f"{current}: {body.strip()}"
-        if definition_line is None and line.startswith("+") and DEFINITION_RE.match(body):
+        if definition_line is None and line.startswith("+") and DEFINITION_RES[language].match(body):
             definition_line = f"{current}: {body.strip()}"
     return {"created": created, "changed": changed, "import": import_line, "definition": definition_line}
 
@@ -92,6 +136,13 @@ def _size_finding(metrics: dict | None, changed: list[str]) -> str | None:
     return None
 
 
+def _unmeasured(metrics: dict | None, files: list[str]) -> list[str]:
+    """`<datei>: <grund>` je Datei aus `files`, die `check` nicht messen konnte (`unchecked`)."""
+    wanted = {path.replace("\\", "/") for path in files}
+    return [f"{entry.get('file')}: {entry.get('reason')}" for entry in (metrics or {}).get("unchecked", [])
+            if str(entry.get("file", "")).replace("\\", "/") in wanted]
+
+
 def part_conditions(diff_text: str, metrics: dict | None) -> list[dict]:
     """Je Teil `name`, `runs` und `reason`, in fester Reihenfolge. `metrics` ist der Bericht
     von `check` (oder None, wenn keine Messwerte erhoben wurden)."""
@@ -102,7 +153,8 @@ def part_conditions(diff_text: str, metrics: dict | None) -> list[dict]:
     elif size:
         structure = (True, f"check meldet {size}")
     else:
-        structure = (False, "keine neue Quelldatei, keine Größenmeldung in einer geänderten Datei")
+        unmeasured = "".join(f"; nicht gemessen — {entry}" for entry in _unmeasured(metrics, facts["changed"]))
+        structure = (False, f"keine neue Quelldatei, keine Größenmeldung in einer geänderten Datei{unmeasured}")
     coupling = (True, f"Importzeile geändert: {facts['import']}") if facts["import"] else (
         False, "keine hinzugefügte oder entfernte Importzeile")
     duplication = (True, f"neue Definition: {facts['definition']}") if facts["definition"] else (
@@ -122,51 +174,97 @@ def _run(args: list[str], repo: Path) -> subprocess.CompletedProcess:
 
 def part_rules(part: str, files: list[str]) -> dict:
     """Die Regelzeilen des Teils für die Sprachen der Dateien: `text` (Abschnitte mit
-    `#### <sprache>`, Regelzeilen wörtlich) und `ids`. Fehlt code-standards, ist `text`
-    leer und `state` `missing`."""
+    `#### <sprache>`, Regelzeilen wörtlich), `ids` über alle Abschnitte und `sections`
+    (Abschnitt → IDs des Teils). Fehlt code-standards, ist `text` leer, `state` `missing`
+    und `sections` fehlt. code-standards bekommt je Endung eine Datei: Die Abschnitte folgen der
+    Sprache; der Abschnitt `tests`, der vom Pfad abhängt, trägt keine Regel eines Teils."""
     if part not in PARTS:
         raise PartsError(f"unbekannter Teil {part!r}")
     if not available():
         return {"state": "missing", "text": "", "ids": []}
+    per_suffix: dict[str, str] = {}
+    for path in files:
+        per_suffix.setdefault(PurePosixPath(path.replace("\\", "/")).suffix.lower(), path)
     with tempfile.TemporaryDirectory() as scratch:
         target = Path(scratch) / "rules.md"
-        done = _run(["rules", "--files", *files, "--out", str(target)], Path(scratch))
+        done = _run(["rules", "--files", *per_suffix.values(), "--out", str(target)], Path(scratch))
         if done.returncode != 0:
             raise PartsError(f"code-standards rules: {' '.join((done.stderr or done.stdout).split())}")
         written = target.read_text(encoding="utf-8")
-    sections: list[tuple[str, list[str]]] = []
-    ids: list[str] = []
+    sections: dict[str, list[str]] = {}
+    lines_of: dict[str, list[str]] = {}
+    current = None
     for line in written.splitlines():
         if line.startswith("## "):
-            sections.append((line[3:].strip(), []))
+            current = line[3:].strip()
+            sections[current], lines_of[current] = [], []
             continue
         match = RULE_LINE_RE.match(line)
-        if match and sections and match.group(1).split("-")[0] in PARTS[part]:
-            sections[-1][1].append(line)
-            if match.group(1) not in ids:
-                ids.append(match.group(1))
-    text = "\n\n".join(f"#### {name}\n\n" + "\n".join(lines) for name, lines in sections if lines)
-    return {"state": "ok", "text": text, "ids": ids}
+        if match and current is not None and match.group(1).split("-")[0] in PARTS[part]:
+            lines_of[current].append(line)
+            sections[current].append(match.group(1))
+    ids = list(dict.fromkeys(rule for found in sections.values() for rule in found))
+    text = "\n\n".join(f"#### {name}\n\n" + "\n".join(lines) for name, lines in lines_of.items() if lines)
+    return {"state": "ok", "text": text, "ids": ids, "sections": sections}
 
 
-def rule_allowed(rule: object, ids: list[str]) -> bool:
-    """Ob eine Regel-ID zu den Regeln eines Auftrags gehört."""
-    return isinstance(rule, str) and rule in ids
+def rule_allowed(rule: object, sections: dict, file: str) -> bool:
+    """Ob eine Regel-ID für `file` zu den Regeln eines Auftrags gehört: in `core`, `tests`
+    oder einem Abschnitt der Sprache der Datei (`sections` aus `part_rules`)."""
+    language = _language(file)
+    names = COMMON_SECTIONS + (RULE_SECTIONS.get(language, (language,)) if language else ())
+    return isinstance(rule, str) and any(rule in sections.get(name, ()) for name in names)
+
+
+def _path_chunks(files: list[str]):
+    """Die Pfade in Stücken, deren Länge mit Trennzeichen `ARG_CHUNK_CHARS` nicht
+    überschreitet — so bleibt jeder Aufruf unter der Grenze der Kommandozeile unter Windows."""
+    chunk: list[str] = []
+    size = 0
+    for path in files:
+        if chunk and size + 1 + len(path) > ARG_CHUNK_CHARS:
+            yield chunk
+            chunk, size = [], 0
+        size += len(path) + (1 if chunk else 0)
+        chunk.append(path)
+    if chunk:
+        yield chunk
 
 
 def collect_metrics(repo: Path | str, files: list[str], out_path: Path | str) -> dict:
     """`check --paths <dateien> --out <out_path>` ausführen und den Bericht liefern. `--out`
-    schreibt nur diese Datei: kein Cache im Arbeitsbaum, kein überschriebener Bericht."""
-    done = _run(["check", "--paths", *files, "--out", str(Path(out_path).resolve())], Path(repo))
-    try:
-        return json.loads(Path(out_path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        reason = " ".join((done.stderr or done.stdout).split()) or str(exc)
-        raise PartsError(f"code-standards check (Exit {done.returncode}): {reason}") from exc
+    schreibt nur diese Datei: kein Cache im Arbeitsbaum, kein überschriebener Bericht. Viele
+    Pfade laufen in Stücken; der Bericht vereinigt dann die Listen und `files_checked` und
+    steht so in `out_path`."""
+    out = Path(out_path)
+    chunks = list(_path_chunks(files)) or [[]]
+    report: dict = {}
+    for chunk in chunks:
+        try:
+            out.unlink(missing_ok=True)
+        except OSError as exc:
+            raise PartsError(f"{out} nicht schreibbar: {exc}") from exc
+        done = _run(["check", "--paths", *chunk, "--out", str(out.resolve())], Path(repo))
+        try:
+            part = json.loads(out.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            reason = " ".join((done.stderr or done.stdout).split()) or str(exc)
+            raise PartsError(f"code-standards check (Exit {done.returncode}): {reason}") from exc
+        if not report:
+            report = part
+            continue
+        report["files_checked"] = report.get("files_checked", 0) + part.get("files_checked", 0)
+        for key, value in part.items():
+            if isinstance(value, list) and isinstance(report.get(key), list):
+                report[key].extend(value)
+    if len(chunks) > 1:
+        out.write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return report
 
 
 def metrics_lines(metrics: dict, files: list[str]) -> list[str]:
-    """Die Messwerte der Dateien eines Pakets als Zeilen für den Auftrag."""
+    """Die Messwerte der Dateien eines Pakets als Zeilen für den Auftrag; Dateien, die `check`
+    nicht messen konnte, stehen als „nicht gemessen — <datei>: <grund>“."""
     wanted = {path.replace("\\", "/") for path in files}
     lines = []
     for finding in metrics.get("findings", []):
@@ -175,7 +273,7 @@ def metrics_lines(metrics: dict, files: list[str]) -> list[str]:
         numbers = f"{finding.get('value')} > {finding.get('limit')}" if finding.get("limit") else finding.get("text", "")
         lines.append(f"- {finding.get('check')} ({finding.get('rule')}) {finding.get('file')}:{finding.get('line')} "
                      f"{finding.get('symbol', '')} {numbers}".rstrip())
-    return lines
+    return lines + [f"- nicht gemessen — {entry}" for entry in _unmeasured(metrics, files)]
 
 
 def part_text(part: str, reference: Path | None = None) -> str:
