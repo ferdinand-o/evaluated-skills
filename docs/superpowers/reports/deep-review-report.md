@@ -1088,7 +1088,32 @@ Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-
 - **`--since` gilt nicht mit Teil-Paketen;** das steht nicht in der Spec und folgt aus dem
   Pfad-Modus der Teil-Pakete (known-limits).
 
+### Prüfpunkt Abschnitt 2 und 3 und Fix-Runde (2026-12-07)
+
+- **Prüfpunkt:** ein Lauf (`2026-12-06-225954-0ec209d-yqn7`) über `ae3db29..50590d9` ohne
+  die Spiegel, Profil `checkpoint`, mit `--verify`. Audit `complete: true`, 5 von 5 Paketen,
+  45 Funde: 42 bestätigt, 3 widerlegt. Zahlen zur Triage stehen im Report von subagent-dev.
+- **Fix-Runde in deep-review:** 16 Funde in `parts.py` und `review_kit.py` test-first
+  behoben (F5–F8, F10, F12, F14–F21, F23, F24), nachgeprüft und einmal nachgebessert.
+  Fund 9 (Fortsetzungszeilen mehrzeiliger Importe) hat Ferdi abgelehnt; er steht als Grenze
+  in `references/parts.md`.
+- **Tests:** `python -m pytest tests/test_deep_review_kit.py tests/test_deep_review_parts.py -q`:
+  20 rot bei 468 Tests, dieselben zwanzig Namen wie auf der Basis `2a091c7`. Die ganze Suite
+  des gemeinsamen Stands: 116 rot, 2460 grün, 1 übersprungen; Basis 116 rot, 2332 grün, mit
+  denselben roten Namen.
+- **Geändertes Verhalten:** Ist keine Teilprüfung fällig, bekommt der ganze Bereich den
+  alten Auftrag („Fassung 2“). `--split-at` mit Teil-Paketen weist `plan` ab. Urteile gelten
+  je Stelle für alle Arten (F24).
+- **Offen:** Laufen Teilprüfungen, steht eine Datei ohne passende Teilprüfung (etwa `.go`)
+  weiter nur unter „nicht geprüft“. Ob gemischte Läufe gewollt sind, ist nicht entschieden.
+
 ## Was nicht gemessen wurde
+
+**Fix-Runde zum Prüfpunkt (2026-12-07)** — Nicht gelaufen:
+- stabile Fund-IDs auf einer Kopie des echten Laufs `…-yqn7`; belegt ist der Fix nur durch
+  einen Regressionstest mit einer `ids.json` im alten Format;
+- eine Nachprüfung als deep-review-Lauf mit `--since` über den Fix-Bereich; nachgeprüft hat
+  ein zweiter Agent je Paket.
 
 **Spec 30 (2026-12-06)** — Nicht gelaufen:
 - die Evals mit `run_evals.py`, weder die drei neuen noch die zehn alten, weder mit noch ohne
@@ -1097,9 +1122,7 @@ Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-
   Repo-Tests;
 - ob Teilprüfungen mehr finden als ein Prüfer mit Kriterienliste, und ob die alten Evals mit
   den Pflichtfeldern in `record` instabiler werden;
-- Trigger und Routing; die Description ist unverändert;
-- die Prüfpunkte für die Abschnitte 2 und 3 des Plans von Spec 30 (nur Abschnitt 1 hat einen
-  deep-review-Lauf).
+- Trigger und Routing; die Description ist unverändert.
 
 **deep-review nach Spec 28: Abnahme B reduziert (Budget 30 USD)** — Nicht gelaufen:
 - der zweite Lauf auf `py-diff` und `dl-diff`; „≥ 5,5 im Mittel" ist mit je einem Lauf nur

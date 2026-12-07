@@ -722,12 +722,41 @@ Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-
 - **Der Rückverweis auf code-standards in SKILL.md** sprach nach Task 20 noch von einer
   Folge-Spec; behoben mit den Nachbarn (Zeile 145, weiter 145 Zeilen).
 
+### Prüfpunkt Abschnitt 2 und 3 und Fix-Runde (2026-12-07)
+
+- **Prüfpunkt:** ein deep-review-Lauf (`2026-12-06-225954-0ec209d-yqn7`) über
+  `ae3db29..50590d9` ohne die Spiegel, Profil `checkpoint`, mit `--verify`. Audit
+  `complete: true`, 5 von 5 Paketen, 45 Funde: 42 bestätigt, 3 widerlegt. Die Commits der
+  zwei Abschnitte liegen verschränkt, darum ein Lauf statt zwei.
+- **Triage:** 24 „Beleg zuerst“, 13 „entscheiden“, 2 „später“, 3 „nur Hinweis“, 3 abgelehnt.
+  Ferdi gab von den 13 elf frei und lehnte zwei ab (`--accept`, `--decline`); in die Fix-Task
+  gingen damit 35 Funde.
+- **Fix-Runde:** alle 35 Funde test-first behoben, in drei Paketen (Hook mit evalkit und
+  code-standards; Triage und `plan_to_tasks.py`; deep-review), je Paket von einem zweiten
+  Agenten nachgeprüft und einmal nachgebessert. Das sind die zwei Runden, die die Skill
+  erlaubt.
+- **Tests des gemeinsamen Stands:** `python -m pytest -q` unter Windows, Basis `2a091c7`:
+  116 rot, 2332 grün, 1 übersprungen; nach der Fix-Runde: 116 rot, 2460 grün, 1
+  übersprungen. Die 116 roten Testnamen sind dieselben (Abgleich der `FAILED`-Zeilen, keine
+  Abweichung in beide Richtungen). `python scripts/sync_skills.py --check`: keine Abweichung.
+- **`verify` meldet für die Fix-Task FAIL:** `fix-task` verlangt rote Tests, nennt in der
+  Allowlist aber keine Testdateien. Das ist eine Lücke in `fix-task`, nicht behoben.
+- **Entschieden gegen den Rat der Nachprüfung, festgehalten in `references/dispatch-hook.md`:**
+  Der Hook sperrt, sobald ein Auftrag eine fremde `task-<N>`-Datei nennt, und meldet bei
+  unlesbarer `gate.json` für jeden Agent-Aufruf „ungeprüft“.
+- **Offen:** F32 zweite Hälfte. Ein Ordner in der Allowlist bekommt weiter die Code-Regeln,
+  Spec 30 Teil A sagt das Gegenteil.
+
 ## Was nicht gemessen wurde
+
+- **Fix-Runde zum Prüfpunkt (2026-12-07):** Die Nachprüfung lief als Agenten-Review je Paket,
+  nicht als deep-review-Lauf mit `--since` über den Fix-Bereich; `checkpoint mark` lief nicht,
+  weil es zu diesem Plan keine `review-state.json` gibt. Nicht gemessen sind der Hook unter
+  macOS (F1), was Claude Code dem Hook als `cwd` übergibt, und ein Linter (keiner installiert).
 
 - **Spec 30: kein Eval-Lauf mit Agent.** Die fünf neuen Evals und die neun alten sind seit Spec 30 weder mit noch ohne Skill gefahren (Limit); gemessen ist nur der mechanische Durchlauf in den Repo-Tests. Ob ein Agent `generate`, `lint --out` und `fix-task` aus den Prompts heraus aufruft, ist damit offen.
 - **Spec 30: der Hook hat keine Eval und ist unter Windows nicht im Betrieb gemessen.** Der Harness installiert keine Hooks; `dispatch_guard.py` prüfen nur die Repo-Tests mit Hook-JSON auf stdin.
 - **Spec 30: Wirkung.** Ob der Regelblock Fix-Runden senkt und wie viele Funde je Klasse anfallen, ist nicht gemessen (Spec 30, Next steps Punkt 3). Trigger und Routing sind nicht gemessen; die Description ist unverändert.
-- **Spec 30: Prüfpunkte der Abschnitte 2 und 3.** Die Tasks 8 bis 10 und 11 bis 18 sind ohne Prüfpunkt-Review gebaut; nur Abschnitt 1 hat einen deep-review-Lauf (12 Funde, alle behoben).
 - **(c) auf Wunsch des Nutzers nicht gefahren:** die vier bisherigen subagent-dev-Evals (`hidden-overlap-blocks-parallel`, `mini-plan-below-threshold-is-anti-ceremony`, `verify-catches-signature-drift-before-review`, `research-fanout-stays-distilled`) und die test-first-Evals, obwohl `lint_skill.py --base 4502ab9^` für beide `evals_due: True` meldet (subagent-dev: Frontmatter und Muster `arity_mismatch`/`"consumer_check"`; test-first: Muster `sofort.grün`). work-plan und impl-plan meldeten `evals_due: False`, ihre Evals waren ohnehin nicht fällig. Ob die älteren Evals nach den Änderungen noch bestehen, ist offen.
 - **Fix-Kreislauf:** Gemessen wurde je Bereich genau ein `/code-review`-Lauf. Die Schleife zwischen Autor und Reviewer (Fund beheben, am Fix-Bereich erneut prüfen, höchstens zwei Runden) wurde weder an der Basislinie noch an den Prüfpunkten nachgespielt; beide Werte sind Untergrenzen der Review-Kosten, nicht die Gesamtkosten des Verfahrens. Ebenfalls nicht gemessen: der Vertragsprüfer (Haiku) und der Mehraufwand durch Opus statt Sonnet beim Dispatch; die Ersparnis oben betrifft nur den Review.
 - **Funde nur als Stichprobe nachgeprüft:** Von 195 Meldungen (145 Basislinie, 50 Prüfpunkte) wurden 12 am Code gelesen, keine ausgeführt. Die Zuordnung zwischen Basislinie und Prüfpunkten (Datei und Zeile höchstens 10 auseinander, oder gleiche Aussage nach meinem Urteil) ist nicht mechanisch geprüft. Die Spec-Bedingung „mindestens gleich viele nachgeprüfte Funde" ist nur auf dieser Stichprobe gewertet. Dass jeder Lauf höchstens 10 Funde meldet, wurde nicht auf die Ursache geprüft (`--max-findings default` ist eine Vermutung); ein Lauf mit `--max-findings all` hätte die Gegenüberstellung verändern können.
