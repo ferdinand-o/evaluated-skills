@@ -376,8 +376,8 @@ Danach setzt `merge` drei Felder, die nie vom Reviewer kommen:
 
 | Feld | Wert |
 | --- | --- |
-| `id` | ULID. Je Fund-Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im Laufordner); ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat |
-| `fingerprint` | `<kind>\|<file>\|<symbol>`: die Definition, in der die Zeile liegt (Python über `ast`, Delphi und TypeScript über den letzten Kopf einer Definition). `null` ohne `kind`, ohne Zeile, außerhalb einer Definition und in anderen Sprachen |
+| `id` | ULID. Je Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im Laufordner); der Schlüssel ist der Fund-Schlüssel mit `kind` und `rule`, so bekommen zwei Funde derselben Stelle mit anderer Art oder Regel zwei `id`. Ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat. Urteile hängen weiter am Fund-Schlüssel ohne `kind` und `rule`: Ein Urteil trifft beide Funde derselben Stelle |
+| `fingerprint` | `<kind>\|<file>\|<symbol>`: die Definition, in der die Zeile liegt (Python über `ast`, auch in `if`-, `try`-, `with`- und anderen Blöcken; Delphi und TypeScript über den letzten Kopf einer Definition). `null` ohne `kind`, ohne Zeile, außerhalb einer Definition und in anderen Sprachen |
 | `evidence_level` | `B` bei `verdict: bestätigt`, sonst `C`. Stufe A (ausgeführter Beleg) vergibt deep-review nicht, weil es nichts ausführt |
 
 Der Fingerabdruck ist grob: Ein zweiter, anderer Fehler in derselben Funktion trägt
@@ -485,7 +485,7 @@ reviewt und mit `record` angenommen.
 
 | Was | Wo |
 | --- | --- |
-| Läufe | `.skills/cache/deep-review/<lauf>/` mit `plan.json`, `counterparts.json`, `packets/`, `results/`, `findings.json`, `ids.json` (Fund-Schlüssel → ULID), `metrics.json` (nur Fokus `quality` mit Messwerten), `verify/`, `verdicts/`, `report.md`, `audit.json` |
+| Läufe | `.skills/cache/deep-review/<lauf>/` mit `plan.json`, `counterparts.json`, `packets/`, `results/`, `findings.json`, `ids.json` (Fund-Schlüssel mit `kind` und `rule` → ULID), `metrics.json` (nur Fokus `quality` mit Messwerten), `verify/`, `verdicts/`, `report.md`, `audit.json` |
 | Hilfscommits | `refs/deep-review/<lauf>/<id>/von` und `…/bis` im Git des Repos |
 | Schutz vor `git add -A` | `.skills/cache/deep-review/.gitignore` mit dem Inhalt `*`; `plan` legt sie an, wenn sie fehlt, und nennt es in der Ausgabe. Die `.gitignore` des Repos, Arbeitsbaum, Index und HEAD bleiben unberührt |
 
