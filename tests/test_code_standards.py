@@ -310,6 +310,21 @@ def test_run_check_clean_repo_exits_zero_and_writes_report(tmp_path):
     assert not (repo / ".skills/code-standards").exists()
 
 
+def test_run_check_unwritable_cache_report_names_no_out_flag(tmp_path):
+    repo = _repo(tmp_path, {"src/util.py": "def add(a, b):\n    return a + b\n"})
+    (repo / ".skills/cache/code-standards/report.json").mkdir(parents=True)
+    with pytest.raises(cc.UsageError, match="Bericht nicht schreibbar") as raised:
+        cc.run_check(repo, None, None)
+    assert "--out" not in str(raised.value)
+
+
+def test_run_check_unwritable_out_names_the_flag(tmp_path):
+    repo = _repo(tmp_path, {"src/util.py": "def add(a, b):\n    return a + b\n"})
+    (repo / "bericht.json").mkdir()
+    with pytest.raises(cc.UsageError, match="--out: Bericht nicht schreibbar"):
+        cc.run_check(repo, None, None, out="bericht.json")
+
+
 def test_run_check_finding_exits_one_with_ulid_and_fingerprint(tmp_path):
     limit = ASSET_LIMITS["docstring_lines"]
     source = _docstring_source(limit + 1) + _docstring_source(limit + 2).replace("def run", "def other")
