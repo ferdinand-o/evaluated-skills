@@ -1659,6 +1659,7 @@ def _cmd_checkpoint(args: argparse.Namespace) -> int:
 FIX_STATUSES = ("bestätigt", "plausibel")
 FIX_REFUTED = "widerlegt"   # `verdict` eines Funds in findings.json von deep-review (Spec 28): fällt weg
 FIX_TASK_NAME = "fix-task.md"
+FIX_RULES_NAME = "rules-fix-task.md"
 QUALITY_KINDS = ("group", "final")   # Prüfpunkte, an denen `checkpoint status` `quality_due` meldet
 FIX_NAME = "Fix-Funde"   # `description` des Dispatchs der Fix-Task; der Hook liest dafür ihren Maschinenblock
 FIX_LINE_RE = re.compile(r"\s*[Ll]?(\d+)(?:\s*(?:-|–|bis)\s*[Ll]?(\d+))?\s*")  # wie LINE_TEXT_RE in review_kit.py
@@ -2006,21 +2007,27 @@ def triage_numbers(verdicts_path: Path | str) -> list[tuple[int, dict, dict | No
 
     Aus `findings.json` von deep-review und aus der Liste von `/code-review` zählt jeder
     Eintrag mit seiner Nummer in der Datei, auch ein widerlegter (er hat keinen Fund für
-    die Fix-Task). Aus `verdicts.jsonl` zählen die Zeilen mit Status aus `FIX_STATUSES`;
-    sie tragen keine Felder für die Einordnung.
+    die Fix-Task). Aus `verdicts.jsonl` zählen die Zeilen mit Status aus `FIX_STATUSES`,
+    mit ihrer Nummer unter allen Fund-Zeilen der Datei (ohne `_meta`); sie tragen keine
+    Felder für die Einordnung.
     """
     verdicts_path = Path(verdicts_path)
     cleaned = _read_findings(verdicts_path)  # nie leer: jedes Format meldet „ohne Funde“ selbst
+    text = verdicts_path.read_text(encoding="utf-8-sig")
     try:
-        whole = json.loads(verdicts_path.read_text(encoding="utf-8-sig"))
+        whole = json.loads(text)
     except ValueError:
         whole = None
     items = whole if isinstance(whole, list) else whole.get("findings") if isinstance(whole, dict) else None
     if isinstance(items, list):
         by_id = {f["id"]: f for f in cleaned}
         return [(n, item, by_id.get(f"F{n}")) for n, item in enumerate(items, 1) if isinstance(item, dict)]
+    # `_read_findings` hat jede Zeile schon als Objekt gelesen; seine Auswahl ist dieselbe.
+    rows = [whole] if isinstance(whole, dict) else [json.loads(line) for line in text.split("\n") if line.strip()]
+    numbers = [n for n, row in enumerate((row for row in rows if "_meta" not in row), 1)
+               if row.get("status") in FIX_STATUSES]
     return [(n, {"file": f["path"], "line": f["lines"], "summary": f["reason"] or f["id"]}, f)
-            for n, f in enumerate(cleaned, 1)]
+            for n, f in zip(numbers, cleaned)]
 
 
 def _triage_run_id(verdicts_path: Path) -> str | None:
@@ -2032,16 +2039,21 @@ def _triage_run_id(verdicts_path: Path) -> str | None:
     return meta.get("run") if isinstance(meta, dict) and isinstance(meta.get("run"), str) else None
 
 
+def _remove_fix_task(out_dir: Path) -> None:
+    for name in (FIX_TASK_NAME, FIX_RULES_NAME):
+        (out_dir / name).unlink(missing_ok=True)
+
+
 def _fix_criterion(triage, row: dict, raw: dict, finding: dict) -> str:
     """Der Akzeptanzsatz eines Funds in der Fix-Task, je Klasse und Art."""
     where = f"Fund {finding['id']} ({_loc(finding['path'], finding.get('lines'))})"
     if row["class"] == triage.PROOF_FIRST:
         return (f"Beleg zuerst — {where}: ein Versuch für einen roten Test; gelingt er, beheben, "
                 "sonst nichts ändern und vorlegen")
+    suffix = " — vom Nutzer freigegeben" if row["rule"] == 2 else ""
     if raw.get("kind") == "regelverstoss":
         rule = f" (Regel {raw['rule']})" if raw.get("rule") else ""
-        return f"Jetzt beheben — {where}: behoben{rule}, mit Test nur, wenn die Regel Verhalten betrifft"
-    suffix = " — vom Nutzer freigegeben" if row["rule"] == 2 else ""
+        return f"Jetzt beheben — {where}: behoben{rule}, mit Test nur, wenn die Regel Verhalten betrifft{suffix}"
     return f"Jetzt beheben — {where}: roter Test, dann behoben{suffix}"
 
 
@@ -2054,11 +2066,16 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
     höchste der Tasks aus `gate.json`, deren Dateien die Funde berühren (sonst `opus`).
     `accept` und `decline` sind Nummern von Funden; sie gelten ab diesem Aufruf für die `id`.
     Ohne Fund für die Fix-Task ist das ein `PlanParseError` mit der Zahl je Klasse;
-    `triage.json` steht dann trotzdem.
+    `triage.json` steht dann trotzdem. Dann und ohne `triage.py` entfallen `fix-task.md`
+    und `rules-fix-task.md` einer früheren Runde: Sie passen nicht mehr zur Einordnung.
     """
     verdicts_path, out_dir = Path(verdicts_path), Path(out_dir)
     numbered = triage_numbers(verdicts_path)
-    triage = _load_triage()
+    try:
+        triage = _load_triage()
+    except TriageUnavailable:
+        _remove_fix_task(out_dir)
+        raise
     gate = _read_json(out_dir / "gate.json") or {}
     plan_name = gate.get("plan") if isinstance(gate.get("plan"), str) else NO_PLAN
     command = f"python skills/subagent-dev/scripts/plan_to_tasks.py fix-task --verdicts {shlex.quote(str(verdicts_path))}"
@@ -2078,6 +2095,7 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
               if finding is not None and n in result["fix_task"]]
     summary = triage.summary_line(result["counts"])
     if not chosen:
+        _remove_fix_task(out_dir)
         raise PlanParseError(f"keine Fix-Task — kein Fund der Klassen „{triage.FIX_NOW}“ oder „{triage.PROOF_FIRST}“ "
                              f"({summary}); Einordnung in {out_dir / TRIAGE_NAME}")
     # „jetzt beheben“ vor „Beleg zuerst“, je Klasse in der Reihenfolge der Funde.
@@ -2106,7 +2124,7 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
     doc = PlanDoc(global_constraints=constraints, tasks=[task])
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / FIX_TASK_NAME
-    rules = rules_block(paths, out_dir / "rules-fix-task.md")
+    rules = rules_block(paths, out_dir / FIX_RULES_NAME)
     target.write_text(render_task_file(task, doc, str(verdicts_path), [], model, command, rules=rules, name=FIX_NAME),
                       encoding="utf-8")
     return target

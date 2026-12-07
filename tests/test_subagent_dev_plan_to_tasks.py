@@ -3725,6 +3725,40 @@ def test_triage_without_fixable_finding_exits_one_with_counts(tmp_path, capsys):
     assert (out / "triage.json").is_file() and not (out / "fix-task.md").exists()
 
 
+@pytest.mark.parametrize("second_round", ["keine Fix-Task", "Triage fehlt"])
+def test_fix_task_of_the_previous_round_goes_when_no_new_one_is_written(tmp_path, monkeypatch, second_round):
+    out = tmp_path / "tasks"
+    ptt.fix_task_from_verdicts(_seven(tmp_path), out)
+    assert (out / "fix-task.md").is_file() and (out / "rules-fix-task.md").is_file()
+    path = tmp_path / "nachpruefung.json"
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-2"}, "findings": [SEVEN_FINDINGS[2]]}),
+                    encoding="utf-8")
+    if second_round == "Triage fehlt":
+        monkeypatch.setattr(ptt, "TRIAGE_SCRIPT", tmp_path / "fehlt" / "triage.py")
+    assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 1
+    assert not (out / "fix-task.md").exists() and not (out / "rules-fix-task.md").exists()
+
+
+def test_accepted_rule_violation_carries_the_user_note(tmp_path):
+    path = tmp_path / "findings.json"
+    level_c = _triage_finding(1, kind="regelverstoss", rule="ERR-01", evidence_level="C")
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-1"}, "findings": [level_c]}),
+                    encoding="utf-8")
+    text = ptt.fix_task_from_verdicts(path, tmp_path / "tasks", accept=[1]).read_text(encoding="utf-8")
+    assert ("- Jetzt beheben — Fund F1 (src/m1.py:1): behoben (Regel ERR-01), mit Test nur, wenn die Regel "
+            "Verhalten betrifft — vom Nutzer freigegeben") in text
+
+
+def test_verdicts_number_is_the_position_of_the_finding_in_the_file(tmp_path):
+    rows = [{"_meta": {"skill": "deep-review", "schema": 1}},
+            _verdict("F1", "src/a.py", "bestätigt"), _verdict("F2", "src/b.py", "widerlegt"),
+            _verdict("F3", "src/c.py", "plausibel"), _verdict("F4", "src/d.py", "bestätigt")]
+    verdicts = _write_rows(tmp_path / "verdicts.jsonl", rows)
+    assert [n for n, _, _ in ptt.triage_numbers(verdicts)] == [1, 3, 4]
+    criteria = _criteria(ptt.fix_task_from_verdicts(verdicts, tmp_path / "tasks", accept=[3]).read_text(encoding="utf-8"))
+    assert "Fund F3 (src/c.py:3-9)" in criteria and "F4" not in criteria
+
+
 def test_triage_code_review_list_and_verdicts_go_to_the_user(tmp_path):
     lst = tmp_path / "liste.json"
     lst.write_text(json.dumps([{"file": "src/a.py", "line": 3, "summary": "Fehler", "failure_scenario": "Ablauf"}]),
