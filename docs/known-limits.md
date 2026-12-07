@@ -2886,10 +2886,21 @@ Je Grenze: was passiert, warum nicht behoben, was man stattdessen tut.
   braucht einen zweiten Anlauf. Messbar nur durch Eval-Läufe; die stehen im Report unter „Was
   nicht gemessen wurde“, solange sie nicht gefahren sind.
 - **Die Bedingungen der Teile lesen Zeilen, keinen Syntaxbaum.** `kopplung` läuft, wenn eine
-  geänderte Zeile wie ein Import aussieht, `duplizierung`, wenn der Diff den Kopf einer
-  Definition hinzufügt. Beißt bei einer Zeile in einem Docstring, die mit `import` oder `use `
-  beginnt (falscher Lauf), und bei Sprachen, deren Definitionen `DEFINITION_RE` nicht kennt
-  (kein Lauf). Für Rust ist die Bedingung `duplizierung` nicht nachgesehen.
+  geänderte Zeile wie ein Import der Sprache der Datei aussieht, `duplizierung`, wenn der Diff
+  den Kopf einer Definition hinzufügt; die Muster je Sprache (`IMPORT_RES`, `DEFINITION_RES`
+  in `parts.py`) nennt `references/parts.md`. Beißt bei Prosa in einem Docstring oder
+  Kommentar, die wie ein Import oder Kopf gebaut ist (falscher Lauf), und bei einer
+  Definitionsform, die kein Muster kennt (kein Lauf), etwa einem umbrochenen TypeScript-Kopf
+  ohne Modifizierer (`load(`) oder nach `= (`.
+- **Mehrzeilige Importe zählen nur mit ihrer ersten Zeile.** Eine Fortsetzungszeile ohne
+  Schlüsselwort, etwa ein Name in `from x import (…)` oder eine Unit unter einem allein
+  stehenden Delphi-`uses`, löst `kopplung` nicht aus.
+- **`.inc` ist keine Quelldatei.** code-standards hat für Delphi-Include-Dateien keine Regeln.
+  Im Teil-Plan stehen sie unter `not_reviewed`; ändert der Bereich nur solche Dateien, läuft
+  `quality` mit „Fassung 2“ in Diff-Paketen.
+- **Ein Urteil gilt je Stelle, nicht je Art.** Zwei Funde derselben Stelle mit gleichem Text,
+  aber anderer `kind` oder `rule`, bekommen zwei `id`; ihr Urteil hängt am Fund-Schlüssel ohne
+  beide und trifft so beide Funde.
 - **Die Zuordnung der Regel-Präfixe zu den Teilen ist ein erster Schnitt.** `struktur` bekommt
   MOD, ABS und FNC, `kopplung` MOD und STA, `duplizierung` DUP. Eine Regel außerhalb des
   Auftrags nimmt `record` nicht an; ein Reviewer, der im Teil `duplizierung` einen Verstoß
@@ -2901,7 +2912,10 @@ Je Grenze: was passiert, warum nicht behoben, was man stattdessen tut.
   keine Datei, an der eine Assertion greifen könnte; ihn prüfen die Repo-Tests.
 - **Ohne code-standards läuft der Fokus `quality` wie vor Spec 30.** Ein Auftrag in
   Diff-Paketen, ohne Regel-IDs und ohne Messwerte; Plan und Bericht sagen „ohne Regel-IDs —
-  code-standards fehlt“ (im Bericht in der Zeile Hinweise).
+  code-standards fehlt“ (im Bericht in der Zeile Hinweise). Ebenso läuft ein Bereich ohne
+  Quelldatei mit Regeln, etwa nur `main.go`; der Hinweis lautet dann „ohne Teilprüfungen —
+  keine Quelldatei mit Regeln von code-standards im Bereich“. Ist kein Teil fällig und ändert
+  der Bereich auch Dateien ohne Teil-Paket, läuft ebenso der ganze Bereich mit „Fassung 2“.
 - **Messwerte gibt es nur am Ziel mit sauberem Arbeitsbaum.** Weicht der Arbeitsbaum vom Ziel
   des Bereichs ab, steht im Plan „Messwerte nicht erhoben“, und der Teil `struktur` läuft nur
   noch über eine neue Quelldatei.
