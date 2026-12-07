@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -277,14 +278,87 @@ def test_rule_allowed_follows_the_language_of_the_file():
     assert parts.rule_allowed("ABS-01", rules["sections"], "src/a.py")
 
 
-def test_part_rules_need_one_file_per_suffix_only(monkeypatch):
-    seen = []
+def test_calls_of_code_standards_stay_under_the_chunk_length(monkeypatch, tmp_path):
+    lengths = []
     real_run = parts._run
-    monkeypatch.setattr(parts, "_run", lambda args, repo: seen.append(args) or real_run(args, repo))
-    many = [f"src/modul_{index}.py" for index in range(50)] + ["web/a.ts", "web/b.ts"]
-    rules = parts.part_rules("struktur", many)
-    assert "#### typescript" in rules["text"] and "#### python" in rules["text"]
-    assert seen[0][seen[0].index("--files") + 1:seen[0].index("--out")] == ["src/modul_0.py", "web/a.ts"]
+    monkeypatch.setattr(parts, "_run",
+                        lambda args, repo: lengths.append(sum(len(arg) + 1 for arg in args)) or real_run(args, repo))
+    repo = tmp_path / "repo"
+    names = [f"src/{'langer_ordnername_' * 3}{index:04d}/modul.py" for index in range(300)]
+    for name in names:
+        (repo / name).parent.mkdir(parents=True)
+        (repo / name).write_text("X = 1\n", encoding="utf-8")
+    assert sum(len(name) + 1 for name in names) > 2 * parts.ARG_CHUNK_CHARS
+    metrics = parts.collect_metrics(repo, names, tmp_path / "lauf" / "metrics.json")
+    rules = parts.part_rules("struktur", names + ["web/a.ts"])
+    assert metrics["files_checked"] == 300
+    assert json.loads((tmp_path / "lauf" / "metrics.json").read_text(encoding="utf-8"))["files_checked"] == 300
+    assert "#### python" in rules["text"] and "#### typescript" in rules["text"]
+    assert len(lengths) > 2 and max(lengths) <= parts.ARG_CHUNK_CHARS + 600
+
+
+@pytest.mark.parametrize("path, line", [
+    ("src/a.ts", "  f(): " + " " * 20000 + "x"),
+    ("src/a.ts", "  f" + " " * 20000 + "x"),
+    ("src/a.ts", " " * 20000 + "x"),
+    ("src/a.ts", "function" + " " * 20000 + "x"),
+    ("src/a.ts", "  async on(cb: () => void): " + " " * 20000 + "x"),
+    ("src/a.ts", "  handle = " + " " * 20000 + "x"),
+    ("src/a.ts", "export default " + " " * 20000 + "x"),
+    ("src/a.py", "import os" + " " * 20000 + "x"),
+    ("src/a.py", "def f" + " " * 20000 + "x"),
+    ("src/a.rs", "pub " + " " * 20000 + "x"),
+    ("src/U.pas", "  TFoo" + " " * 20000 + "x"),
+])
+def test_conditions_stay_linear_on_long_lines(path, line):
+    started = time.perf_counter()
+    _runs(_diff(path, added=[line]))
+    assert time.perf_counter() - started < 0.5
+
+
+@pytest.mark.parametrize("line", [
+    "  constructor(",
+    "  public async load(",
+    "  handle = (e: Event) => {",
+    "  private handle = async (e: Event): Promise<void> => {",
+    "  async on(cb: () => void): Promise<void> {",
+    "export default function () {",
+    "export default async function* () {",
+    "export default class {",
+    "export default class extends Base {",
+])
+def test_duplizierung_runs_for_wrapped_and_anonymous_typescript_heads(line):
+    assert _runs(_diff("src/a.ts", added=[line]))["duplizierung"] is True
+
+
+@pytest.mark.parametrize("line", [
+    "  foo(",
+    "  console.log(",
+    "  expect(result).toEqual(",
+    "  if (",
+    "  return (",
+    "  const view = (",
+    "  if (ready) {",
+    "  x = y + 1;",
+    "  await load(id);",
+    "  items.forEach((item) => {",
+])
+def test_duplizierung_ignores_calls_and_control_flow_in_typescript(line):
+    assert _runs(_diff("src/a.ts", added=[line]))["duplizierung"] is False
+
+
+@pytest.mark.parametrize("header_path, shown", [
+    ('src/q\\"x.py', 'src/q"x.py'),
+    ("src/tab\\there.py", "src/tab\there.py"),
+    ("src/back\\\\slash.py", "src/back\\slash.py"),
+    ("src/gr\\303\\266\\303\\237e.py", "src/größe.py"),
+])
+def test_quoted_diff_header_is_decoded(header_path, shown):
+    diff = (f'diff --git "a/{header_path}" "b/{header_path}"\nnew file mode 100644\n--- /dev/null\n'
+            f'+++ "b/{header_path}"\n@@ -0,0 +1,2 @@\n+import os\n+def neu():\n')
+    reasons = {p["name"]: p["reason"] for p in parts.part_conditions(diff, None)}
+    assert reasons["struktur"] == f"legt eine Quelldatei an: {shown}"
+    assert reasons["kopplung"] == f"Importzeile geändert: {shown}: import os"
 
 
 def test_parts_is_tier_one_and_imports_no_review_kit():

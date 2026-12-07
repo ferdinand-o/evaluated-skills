@@ -53,14 +53,20 @@ NONE_DUE = "keine Teilprüfung fällig"
 
 RUST_VISIBILITY = r"(?:pub(?:\([^)]*\))?\s+)?"
 TS_IMPORT_RE = re.compile(r"^\s*import\b|^\s*export\b.*\bfrom\s*['\"]|\bimport\s*\(|\brequire\s*\(")
+# Parameter mit höchstens einer Ebene innerer Klammern (`(cb: () => void)`). Die Muster
+# lassen kein Leerzeichen an zwei benachbarten Stellen zu, sonst wüchse die Laufzeit
+# quadratisch mit der Zeilenlänge.
+TS_PARAMS = r"\((?:[^()]|\([^()]*\))*\)"
+TS_MODIFIER = r"(?:(?:public|private|protected|static|async|override|readonly|abstract|get|set)\s+)"
 TS_DEFINITION_RE = re.compile(
     r"^\s*(?:export\s+(?:default\s+)?)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?"
-    r"(?:function\s*\*?\s*[A-Za-z_$]|class\s+[A-Za-z_$])"
-    r"|^\s*(?:export\s+)?(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*(?::[^=]+)?=\s*(?:async\s+)?"
-    r"(?:function\b|(?:\([^()]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>)"
-    r"|^\s*(?:(?:public|private|protected|static|async|override|readonly|abstract|get|set)\s+)*\*?\s*"
-    r"(?!(?:if|for|while|switch|catch|with|return|function)\b)[A-Za-z_$#][\w$]*\s*(?:<[^>]*>)?\s*"
-    r"\([^()]*\)\s*(?::\s*[^{;=]+)?\{\s*$")
+    r"(?:function\s*(?:\*\s*)?[A-Za-z_$]|class\s+[A-Za-z_$])"
+    r"|^\s*export\s+default\s+(?:async\s+)?function\b|^\s*export\s+default\s+(?:abstract\s+)?class\b"
+    rf"|^\s*(?:export\s+)?(?:(?:const|let|var)\s+|{TS_MODIFIER}*)[A-Za-z_$#][\w$]*\s*(?::[^=]+)?=\s*"
+    rf"(?:async\s+)?(?:function\b|(?:{TS_PARAMS}|[A-Za-z_$][\w$]*)\s*(?::[^=]+)?=>)"
+    rf"|^\s*{TS_MODIFIER}*(?:\*\s*)?(?!(?:if|for|while|switch|catch|with|return|function)\b)"
+    rf"[A-Za-z_$#][\w$]*(?:\s*<[^>]*>)?\s*{TS_PARAMS}\s*(?::\s*[^\s{{;=][^{{;=]*)?\{{\s*$"
+    rf"|^\s*(?:{TS_MODIFIER}+[A-Za-z_$#][\w$]*|constructor)(?:\s*<[^>]*>)?\s*\(\s*$")
 IMPORT_RES = {
     "python": re.compile(r"^\s*(?:import\s+[\w.]+(?:\s+as\s+\w+)?\s*(?:[,;#]|$)|from\s+[\w.]+\s+import\b)"),
     "typescript": TS_IMPORT_RE,
@@ -81,7 +87,10 @@ DEFINITION_RES = {
         r"(?!\s*;)(?!\s+of\b)", re.IGNORECASE),
 }
 RULE_LINE_RE = re.compile(r"^- \*\*([A-Z]{2,5}-\d{2})\*\*")
-DIFF_FILE_RE = re.compile(r"^diff --git a/(.+?) b/(.+)$")
+DIFF_HEADER = "diff --git "
+# C-Quoting von git: Steuerzeichen nach dem Backslash; jedes andere Zeichen steht für sich.
+C_ESCAPES = {ord("a"): 7, ord("b"): 8, ord("t"): 9, ord("n"): 10, ord("v"): 11, ord("f"): 12,
+             ord("r"): 13}
 
 
 class PartsError(RuntimeError):
@@ -100,17 +109,49 @@ def is_source(path: str) -> bool:
     return _language(path) is not None
 
 
+def _unquote(name: str) -> str:
+    """Ein Pfad aus dem Kopf von `git diff` ohne C-Quoting (`"a/q\\"x.py"` → `a/q"x.py`)."""
+    if len(name) < 2 or name[0] != '"' or name[-1] != '"':
+        return name
+    data = name[1:-1].encode("utf-8", errors="surrogateescape")
+    out = bytearray()
+    index = 0
+    while index < len(data):
+        if data[index] != 0x5C or index + 1 >= len(data):
+            out.append(data[index])
+            index += 1
+        elif 0x30 <= data[index + 1] <= 0x37:
+            out.append(int(data[index + 1:index + 4], 8) & 0xFF)
+            index += 4
+        else:
+            out.append(C_ESCAPES.get(data[index + 1], data[index + 1]))
+            index += 2
+    return out.decode("utf-8", errors="surrogateescape")
+
+
+def _header_path(rest: str) -> str | None:
+    """Der Pfad aus `diff --git <a> <b>` ohne Umbenennung: Beide Namen sind gleich lang und
+    durch ein Leerzeichen getrennt, so zählt auch ` b/` mitten im Pfad nicht als Grenze. In
+    Anführungszeichen (C-Quoting) wird der Name entschlüsselt; sonst None."""
+    half = len(rest) // 2
+    if len(rest) % 2 == 0 or rest[half] != " ":
+        return None
+    first, second = _unquote(rest[:half]), _unquote(rest[half + 1:])
+    if first.startswith("a/") and second.startswith("b/") and first[2:] == second[2:]:
+        return second[2:]
+    return None
+
+
 def _diff_facts(diff_text: str) -> dict:
     """Was der Diff zeigt: angelegte Quelldateien, geänderte Dateien, eine Importzeile, ein
-    Definitionskopf. Muster gelten je Sprache der Datei; ein Dateikopf, den `DIFF_FILE_RE`
-    nicht liest (etwa ein Pfad in Anführungszeichen), beendet die vorige Datei."""
+    Definitionskopf. Muster gelten je Sprache der Datei; ein Dateikopf, den `_header_path`
+    nicht liest, beendet die vorige Datei."""
     created, changed = [], []
     import_line = definition_line = None
     current = language = None
     for line in diff_text.splitlines():
-        if line.startswith("diff --git "):
-            header = DIFF_FILE_RE.match(line)
-            current = header.group(2) if header else None
+        if line.startswith(DIFF_HEADER):
+            current = _header_path(line[len(DIFF_HEADER):])
             language = _language(current) if current is not None else None
             if current is not None:
                 changed.append(current)
