@@ -993,10 +993,11 @@ def _new_run_dir(repo: Path, sha: str) -> tuple[str, Path]:
     raise KitError("keine freie Lauf-ID gefunden")
 
 
-def _plan_command(rng: str, profile: str, focus: str, split_at: int, with_tests: bool,
+def _plan_command(rng: str, profile: str, focus: str, split_at: int | None, with_tests: bool,
                   level=None, verify=None) -> str:
-    cmd = (f"{SCRIPT_CMD} plan --range {shlex.quote(rng)} --profile {profile} "
-           f"--focus {focus} --split-at {split_at}")
+    """Der Befehl des Plans; `split_at` None (Teil-Pakete, Schnitt des Pfad-Modus) fehlt darin."""
+    cmd = f"{SCRIPT_CMD} plan --range {shlex.quote(rng)} --profile {profile} --focus {focus}"
+    cmd += f" --split-at {split_at}" if split_at is not None else ""
     cmd += f" --level {level}" if level is not None else ""
     cmd += " --verify" if verify else ""
     return cmd + (" --with-tests" if with_tests else "")
@@ -1030,6 +1031,8 @@ def plan_level(plan) -> str:
 PARTS_SCRIPT = Path(__file__).resolve().parent / "parts.py"
 QUALITY_WITHOUT_RULES = "ohne Regel-IDs — code-standards fehlt"
 QUALITY_WITHOUT_SOURCES = "ohne Teilprüfungen — keine Quelldatei mit Regeln von code-standards im Bereich"
+QUALITY_PARTS_NOT_DUE = ("ohne Teilprüfungen — kein Teil fällig, der Bereich ändert Dateien ohne "
+                         "Teil-Paket")
 REASON_PART_DELETED = "Quelldatei am Ziel gelöscht — Teil-Pakete prüfen den Stand am Ziel"
 REASON_PART_NO_SOURCE = "keine Quelldatei mit Regeln von code-standards — kein Teil-Paket"
 METRICS_FILE = "metrics.json"
@@ -1187,13 +1190,22 @@ def build_plan(repo, rng, profile, focus, split_at, with_tests, level=None, veri
     quality_note = None
     if focus == "quality":
         quality = _quality_parts(repo, span, reviewed)
-        if quality is not None and quality["sources"]:
-            if given_split_at is not None and any(part["runs"] for part in quality["parts"]):
+        due = quality is not None and any(part["runs"] for part in quality["parts"])
+        if quality is None:
+            quality_note = QUALITY_WITHOUT_RULES
+        elif not quality["sources"]:
+            quality_note = QUALITY_WITHOUT_SOURCES
+        elif not due and quality["skipped"]:
+            # Kein Teil fällig, aber Dateien ohne Teil-Paket: Damit sie nicht still entfallen,
+            # bekommt der ganze Bereich „Fassung 2“.
+            quality_note = QUALITY_PARTS_NOT_DUE
+        else:
+            if given_split_at is not None and due:
                 raise KitError(f"--split-at gilt nicht mit Teilprüfungen (Fokus quality): Teil-Pakete "
                                f"schneidet der Pfad-Modus ab PATH_SPLIT_AT = {PATH_SPLIT_AT} Zeilen")
-            return _quality_plan(repo, {**quality, "not_reviewed": not_reviewed + quality["skipped"]},
-                                 resolved, command, profile, with_tests, level, verify)
-        quality_note = QUALITY_WITHOUT_RULES if quality is None else QUALITY_WITHOUT_SOURCES
+            return _quality_plan(repo, {**quality, "not_reviewed": not_reviewed + quality["skipped"]}, resolved,
+                                 _plan_command(rng, profile, focus, None, with_tests, level, verify),
+                                 profile, with_tests, level, verify)
 
     packed = _pack(reviewed, focus, split_at, packet_size, repo, span)
     split = len(packed) > 1
@@ -7795,22 +7807,24 @@ def _read_ids(path: Path) -> dict:
 
 
 def _stamp_findings(directory: Path, repo: Path, plan: dict, merged: list) -> None:
-    """`id`, `fingerprint` und `evidence_level` in jeden vereinigten Fund schreiben.
-
-    Die `id` ist je Schlüssel (`_id_key`: Fund-Schlüssel, `kind` und `rule`) und Lauf dieselbe
-    bei erneutem `merge` (`ids.json` im Laufordner); ein nur übernommener Fund behält die aus
-    dem Lauf, der ihn gemeldet hat.
-    Stufe B verlangt die Bestätigung im frischen Kontext (`verdict: bestätigt`), sonst C;
-    Stufe A vergibt dieses Skript nicht, weil es nichts ausführt.
-    """
+    """`id`, `fingerprint` und `evidence_level` in jeden vereinigten Fund schreiben. Die `id`
+    ist je Schlüssel (`_id_key`) und Lauf dieselbe bei erneutem `merge` (`ids.json`); ein nur
+    übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat. Fehlt der Schlüssel in
+    einem `ids.json` (eigenes oder des früheren Laufs), gilt dort `_finding_key`, solange ihn
+    nur dieser Fund trägt. Stufe B verlangt `verdict: bestätigt` (Bestätigung im frischen
+    Kontext), sonst C; Stufe A vergibt das Skript nicht, weil es nichts ausführt."""
     run_id = plan["_meta"]["run"]
     ids = _read_ids(directory / IDS_FILE)
+    shared = Counter(_finding_key(finding) for finding in merged)
     for finding in merged:
         key = _id_key(finding)
         if key not in ids:
+            old_key = _finding_key(finding)
+            lookup = (key, old_key) if shared[old_key] == 1 else (key,)
             earlier = finding.get("reused_from") if not finding.get("packets") else None
-            ids[key] = _read_ids(directory.parent / str(earlier) / IDS_FILE).get(key) if earlier else None
-            ids[key] = ids[key] or new_ulid()
+            stores = [ids] + ([_read_ids(directory.parent / str(earlier) / IDS_FILE)] if earlier else [])
+            found = next((store[name] for store in stores for name in lookup if name in store), None)
+            ids[key] = found or new_ulid()
         finding["id"] = ids[key]
         finding["fingerprint"] = finding_fingerprint(finding, repo, plan.get("target") or "HEAD")
         finding["evidence_level"] = LEVEL_CONFIRMED if finding.get("verdict") == "bestätigt" else LEVEL_OPEN

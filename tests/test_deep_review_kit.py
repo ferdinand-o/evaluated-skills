@@ -10248,13 +10248,18 @@ def test_quality_parts_see_a_file_with_a_non_ascii_name(tmp_path):
     assert plan["paths"] == ["src/größe.py"]
 
 
-def test_quality_parts_with_many_files_stay_under_the_command_line_limit(tmp_path):
+def test_quality_parts_with_many_files_stay_under_the_command_line_limit(tmp_path, monkeypatch):
     kit = _kit()
     folder = "src/" + "langer_ordnername_" * 3
     many = {f"{folder}{index:04d}/modul_mit_einem_langen_namen.py": "import os\n" for index in range(450)}
     assert sum(len(path) + 1 for path in many) > 33000
     root = _quality_repo(tmp_path, {"README.md": "# x\n"}, many)
+    lengths = []
+    real_git = kit._git_bytes
+    monkeypatch.setattr(kit, "_git_bytes", lambda repo, *args, **kwargs: lengths.append(
+        sum(len(arg) + 1 for arg in args)) or real_git(repo, *args, **kwargs))
     plan, _, directory = _quality_plan_of(kit, root)
+    assert max(lengths) <= kit.ARG_CHUNK_CHARS + 600
     assert {p["name"]: p["runs"] for p in plan["parts"]} == {
         "struktur": True, "kopplung": True, "duplizierung": False}
     assert plan["metrics"] == "erhoben"
@@ -10344,3 +10349,79 @@ def test_ulid_differs_for_findings_that_differ_only_in_rule(tmp_path):
     assert [f["rule"] for f in merged] == ["ERR-01", "NAM-01"]
     assert len({f["id"] for f in merged}) == 2
     assert [f["id"] for f in kit.merge(directory)["findings"]] == [f["id"] for f in merged]
+
+
+def _old_format_ids(kit, path, findings):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["ids"] = {kit._finding_key(f): f["id"] for f in findings}
+    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+def test_ids_stay_stable_with_an_ids_file_in_the_old_format(tmp_path):
+    kit = _kit()
+    root, run, directory = _stamp_run(kit, tmp_path, [_field_finding(line=4), _field_finding(line=10, summary="zweiter")])
+    first = kit.merge(directory)["findings"]
+    _old_format_ids(kit, directory / "ids.json", first)
+    assert [f["id"] for f in kit.merge(directory)["findings"]] == [f["id"] for f in first]
+
+
+def test_old_ids_key_is_not_used_when_two_findings_share_it(tmp_path):
+    kit = _kit()
+    findings = [_field_finding(line=4, summary="gleich", kind="regelverstoss", rule="ERR-01"),
+                _field_finding(line=4, summary="gleich", kind="regelverstoss", rule="NAM-01")]
+    root, run, directory = _stamp_run(kit, tmp_path, findings)
+    first = kit.merge(directory)["findings"]
+    _old_format_ids(kit, directory / "ids.json", first[:1])
+    again = [f["id"] for f in kit.merge(directory)["findings"]]
+    assert len(set(again)) == 2 and first[0]["id"] not in again
+
+
+def test_reused_finding_keeps_its_id_from_an_old_ids_file(tmp_path):
+    kit = _kit()
+    runs = tmp_path / "laeufe"
+    (runs / "frueher").mkdir(parents=True)
+    (runs / "jetzt").mkdir()
+    finding = {"file": "a.py", "line": 1, "summary": "übernommen", "failure_scenario": None, "kind": "fehler",
+               "packets": [], "reused_from": "frueher"}
+    (runs / "frueher" / "ids.json").write_text(
+        json.dumps({"ids": {kit._finding_key(finding): "01OLDULID0000000000000000A"}}), encoding="utf-8")
+    plan = {"_meta": {"run": "jetzt"}, "target": "HEAD"}
+    kit._stamp_findings(runs / "jetzt", tmp_path, plan, [finding])
+    assert finding["id"] == "01OLDULID0000000000000000A"
+
+
+def test_quality_falls_back_to_diff_packets_when_no_part_is_due_but_other_files_changed(tmp_path, capsys):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"a.py": "X = 1\n", "main.go": "package main\n"},
+                         {"a.py": "X = 2\n", "main.go": "package main\n\nfunc a() {}\n\nfunc b() {}\n"})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["mode"] == "range" and "parts" not in plan and [p["id"] for p in plan["packets"]] == ["p1"]
+    assert plan["packets"][0]["files"] == ["a.py", "main.go"]
+    assert plan["quality_note"] == kit.QUALITY_PARTS_NOT_DUE
+    only_sources = _quality_repo(tmp_path, {"a.py": "X = 1\n"}, {"a.py": "X = 2\n"}, name="nur-quellen")
+    with pytest.raises(kit.NoPartsDue):
+        kit.build_plan(only_sources, "base..HEAD", "standard", "quality", None, False)
+
+
+def test_quality_part_plan_command_runs_again(tmp_path, capsys):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    generated = plan["_meta"]["generated"]
+    assert "--split-at" not in generated
+    words = shlex.split(generated)
+    assert _cli(kit, root, "plan", *words[words.index("plan") + 1:]) == 0, capsys.readouterr().err
+
+
+def test_quality_parts_see_a_file_whose_name_git_quotes(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"README.md": "# x\n"}, {"README.md": "# y\n"})
+    source = tmp_path / "quelle.py"
+    source.write_text("import os\n\n\ndef neu():\n    return os.sep\n", encoding="utf-8")
+    blob = git(root, "hash-object", "-w", str(source)).strip()
+    git(root, "config", "core.protectNTFS", "false")   # sonst weist Git unter Windows den Namen ab
+    git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},src/q\"x.py")
+    git(root, "commit", "--quiet", "-m", "name mit anführungszeichen")
+    plan, _, _ = _quality_plan_of(kit, root)
+    assert plan["paths"] == ['src/q"x.py']
+    assert [p["id"] for p in plan["packets"]] == ["struktur-p1", "kopplung-p1", "duplizierung-p1"]
