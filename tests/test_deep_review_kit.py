@@ -10187,3 +10187,160 @@ def test_quality_report_names_the_missing_rules(tmp_path, monkeypatch):
     kit.write_report(directory)
     data = kit.audit(directory, None)
     assert data["report_mismatch"] == [] and data["complete"] is True, data
+
+
+DELPHI_UNIT = "unit U;\ninterface\nimplementation\nprocedure Rechne;\nbegin\nend;\nend.\n"
+
+
+def test_quality_without_a_source_file_falls_back_to_diff_packets(tmp_path, capsys):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"main.go": "package main\n"},
+                         {"main.go": "package main\n\nfunc a() {}\n\nfunc b() {}\n"})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["mode"] == "range" and "parts" not in plan and [p["id"] for p in plan["packets"]] == ["p1"]
+    assert plan["quality_note"] == kit.QUALITY_WITHOUT_SOURCES
+    assert _cli(kit, root, "plan", "--range", "base..HEAD", "--focus", "quality") == 0
+    assert f"Fokus quality: {kit.QUALITY_WITHOUT_SOURCES}" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("before, after", [
+    ({"src/report.py": REPORT_BASE, "src/weg.py": REPORT_BASE},
+     {"src/report.py": "import os\n" + REPORT_BASE, "src/weg.py": None}),
+    ({"src/weg.py": REPORT_BASE}, {"src/weg.py": None, "src/report.py": REPORT_BASE}),
+])
+def test_quality_parts_leave_deleted_files_out_of_the_packets(tmp_path, before, after):
+    kit = _kit()
+    root = _quality_repo(tmp_path, before, after)
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["paths"] == ["src/report.py"]
+    assert all(p["files"] == ["src/report.py"] for p in plan["packets"])
+    assert {"file": "src/weg.py", "reason": kit.REASON_PART_DELETED} in plan["not_reviewed"]
+
+
+def test_quality_parts_refuse_split_at(tmp_path, capsys):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    with pytest.raises(kit.KitError, match="--split-at"):
+        kit.build_plan(root, "base..HEAD", "standard", "quality", 5, False)
+    assert _cli(kit, root, "plan", "--range", "base..HEAD", "--focus", "quality", "--split-at", "5") == 1
+    assert "--split-at" in capsys.readouterr().err
+    cache = root / ".skills" / "cache" / "deep-review"
+    assert not cache.is_dir() or not [p for p in cache.iterdir() if p.is_dir()]
+
+
+def test_quality_parts_read_the_diff_whatever_the_diff_config(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    git(root, "config", "diff.noprefix", "true")
+    plan, _, _ = _quality_plan_of(kit, root)
+    assert {p["name"]: p["runs"] for p in plan["parts"]}["duplizierung"] is True
+
+
+def test_quality_parts_see_a_file_with_a_non_ascii_name(tmp_path):
+    kit = _kit()
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "--quiet", "--initial-branch=main")
+    git(root, "config", "core.quotePath", "true")
+    _commit_repo(root, {"README.md": "# x\n"}, {"src/größe.py": "import os\n\n\ndef neu():\n    return os.sep\n"})
+    plan, _, _ = _quality_plan_of(kit, root)
+    assert [p["id"] for p in plan["packets"]] == ["struktur-p1", "kopplung-p1", "duplizierung-p1"]
+    assert plan["paths"] == ["src/größe.py"]
+
+
+def test_quality_parts_with_many_files_stay_under_the_command_line_limit(tmp_path):
+    kit = _kit()
+    folder = "src/" + "langer_ordnername_" * 3
+    many = {f"{folder}{index:04d}/modul_mit_einem_langen_namen.py": "import os\n" for index in range(450)}
+    assert sum(len(path) + 1 for path in many) > 33000
+    root = _quality_repo(tmp_path, {"README.md": "# x\n"}, many)
+    plan, _, directory = _quality_plan_of(kit, root)
+    assert {p["name"]: p["runs"] for p in plan["parts"]} == {
+        "struktur": True, "kopplung": True, "duplizierung": False}
+    assert plan["metrics"] == "erhoben"
+    assert json.loads((directory / "metrics.json").read_text(encoding="utf-8"))["files_checked"] == 450
+
+
+def test_quality_parts_list_the_other_files_of_the_range_as_not_reviewed(tmp_path):
+    kit = _kit()
+    root = _quality_repo(
+        tmp_path,
+        {"old.py": REPORT_BASE, "main.go": "package main\n", "README.md": "# x\n",
+         "tests/test_x.py": "def test_x():\n    pass\n"},
+        {"old.py": REPORT_COPY, "main.go": "package main\n\nfunc a() {}\n", "README.md": "# y\n",
+         "tests/test_x.py": "def test_x():\n    assert True\n"})
+    plan, run, directory = _quality_plan_of(kit, root)
+    assert plan["paths"] == ["old.py"]
+    reasons = {entry["file"]: entry["reason"] for entry in plan["not_reviewed"]}
+    assert sorted(reasons) == ["README.md", "main.go", "tests/test_x.py"]
+    assert reasons == {"main.go": kit.REASON_PART_NO_SOURCE, "README.md": kit.REASON_DOC,
+                       "tests/test_x.py": kit.REASON_TEST}
+    text = kit.render_report(directory)
+    assert "main.go" in text and plan["quality_range"] in text
+
+
+def test_quality_part_prompt_names_the_range_of_the_call(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    kit.write_counterparts(root, run)
+    prompt = (directory / "packets" / "duplizierung-p1.prompt.md").read_text(encoding="utf-8")
+    area = prompt.split("## Bereich", 1)[1]
+    assert f"`{plan['quality_range']}`" in area and "`origin`" in area
+
+
+@pytest.mark.parametrize("fields", [{"spec_gap": None}, {"kind": "duplizierung"}])
+def test_quality_part_finding_takes_spec_gap_null_and_any_kind(tmp_path, fields):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    kit.record(directory, "duplizierung-p1", "/code-review",
+               _payload(tmp_path, _part_result(kit, root, run, **fields), "ok.json"))
+    (stored,) = _stored(directory, "duplizierung-p1")
+    assert (stored["kind"], stored["spec_gap"]) == ("struktur", False)
+
+
+def test_quality_part_result_with_a_foreign_marker_names_the_marker(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"src/report.py": REPORT_BASE}, {"src/report.py": REPORT_COPY})
+    plan, run, directory = _quality_plan_of(kit, root)
+    result = {**_part_result(kit, root, run, rule="XXX-01"), "marke": "fremde-marke"}
+    with pytest.raises(kit.KitError, match="gehört nicht zu Paket"):
+        kit.record(directory, "duplizierung-p1", "/code-review", _payload(tmp_path, result, "fremd.json"))
+
+
+def test_quality_part_rule_must_hold_for_the_language_of_the_file(tmp_path):
+    kit = _kit()
+    root = _quality_repo(tmp_path, {"README.md": "# x\n"},
+                         {"src/a.py": "def a():\n    return 1\n", "src/U.pas": DELPHI_UNIT})
+    plan, run, directory = _quality_plan_of(kit, root)
+    structure = next(p for p in plan["packets"] if p["id"] == "struktur-p1")
+    assert structure["files"] == ["src/U.pas", "src/a.py"] and "MOD-02" in structure["rules"]
+    python = _part_result(kit, root, run, file="src/a.py", line=1, rule="MOD-02")
+    with pytest.raises(kit.KitError, match="steht nicht im Auftrag"):
+        kit.record(directory, "struktur-p1", "/code-review", _payload(tmp_path, python, "py.json"))
+    delphi = _part_result(kit, root, run, file="src/U.pas", line=4, rule="MOD-02")
+    kit.record(directory, "struktur-p1", "/code-review", _payload(tmp_path, delphi, "pas.json"))
+    assert [f["rule"] for f in _stored(directory, "struktur-p1")] == ["MOD-02"]
+
+
+@pytest.mark.parametrize("source, line, symbol", [
+    ("import sys\nif sys.platform == 'win32':\n    def helper():\n        return 1\n", 4, "helper"),
+    ("try:\n    import fast\nexcept ImportError:\n    class Slow:\n        def run(self):\n"
+     "            return 2\n", 6, "Slow.run"),
+    ("class A:\n    if True:\n        def m(self):\n            return 3\n", 4, "A.m"),
+    ("with open('x') as f:\n    def read():\n        return f\n", 3, "read"),
+])
+def test_fingerprint_finds_definitions_inside_blocks(source, line, symbol):
+    assert _kit()._enclosing_symbol("src/a.py", source.encode("utf-8"), line) == symbol
+
+
+def test_ulid_differs_for_findings_that_differ_only_in_rule(tmp_path):
+    kit = _kit()
+    findings = [_field_finding(line=4, summary="gleich", kind="regelverstoss", rule="ERR-01"),
+                _field_finding(line=4, summary="gleich", kind="regelverstoss", rule="NAM-01")]
+    root, run, directory = _stamp_run(kit, tmp_path, findings)
+    merged = kit.merge(directory)["findings"]
+    assert [f["rule"] for f in merged] == ["ERR-01", "NAM-01"]
+    assert len({f["id"] for f in merged}) == 2
+    assert [f["id"] for f in kit.merge(directory)["findings"]] == [f["id"] for f in merged]
