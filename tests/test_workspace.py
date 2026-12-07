@@ -389,8 +389,10 @@ def test_neighbors_named_twice_are_installed_once_without_warning(tmp_path, caps
 @pytest.mark.parametrize("spelling", ["Handoff", "handoff."])
 def test_neighbors_naming_the_tested_skill_in_another_spelling_is_a_fixture_error(tmp_path, spelling):
     make_skill(tmp_path)
+    if not (tmp_path / "skills" / spelling).is_dir():
+        pytest.skip("Dateisystem löst diese Schreibweise nicht auf den Ordner der Skill auf")
     fixture = make_neighbor_fixture(tmp_path, [spelling])
-    with pytest.raises(WorkspaceError, match="neighbors"):
+    with pytest.raises(WorkspaceError, match="nennt die geprüfte Skill"):
         prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills", tested="handoff")
     assert not (tmp_path / "ws" / ".claude" / "skills").exists()
 
