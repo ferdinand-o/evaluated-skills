@@ -1015,13 +1015,14 @@ def render_task_file(task: PlanTask, doc: PlanDoc, plan_path: str,
     )
 
 
-MACHINE_BLOCK_RE = re.compile(r"^```json\n(.*?)\n```$", re.DOTALL | re.MULTILINE)
+MACHINE_BLOCK_RE = re.compile(r"^```json\n(.*?)\n```+[ \t]*$", re.DOTALL | re.MULTILINE)
 
 
 def _machine_block_match(text: str) -> re.Match | None:
     """Der Maschinenblock ist der letzte ```json-Zaun der Task-Datei; davor können Steps
     oder Global Constraints des Plans eigene tragen. Beide Zäune stehen am Zeilenanfang:
-    Der Zaun eines Steps ist in der Task-Datei eingerückt und zählt so nicht."""
+    Der Zaun eines Steps ist in der Task-Datei eingerückt und zählt so nicht. Der Schlusszaun
+    darf wie in CommonMark länger sein und Leerzeichen oder Tabs dahinter tragen."""
     matches = list(MACHINE_BLOCK_RE.finditer(text))
     return matches[-1] if matches else None
 

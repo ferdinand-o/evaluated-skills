@@ -3594,6 +3594,12 @@ def test_escalate_with_a_json_fence_in_a_step(tmp_path):
     assert ptt.parse_task_machine_block(result["task_files"][2].read_text(encoding="utf-8"))["model"] == "opus"
 
 
+@pytest.mark.parametrize("closing", ["````", "```  ", "```\t"])
+def test_machine_block_closing_fence_may_be_longer_or_carry_trailing_blanks(closing):
+    text = f"# Task 1: X\n\n```json\n{{\"task_id\": 1}}\n{closing}\n"
+    assert ptt.parse_task_machine_block(text) == {"task_id": 1}
+
+
 def test_escalate_after_a_renamed_task_uses_the_file_of_the_current_title(tmp_path):
     out_dir = tmp_path / "tasks"
     ptt.write_tasks(ptt.parse_plan(WORK_PLAN_LAYOUT), "plan.md", out_dir)
