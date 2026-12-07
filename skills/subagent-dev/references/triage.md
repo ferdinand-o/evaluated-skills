@@ -63,6 +63,8 @@ und der Nutzer entscheidet mit `--accept`.
   ordnet deshalb neu ein.
 - **Freigabe und Ablehnung gelten je Plan weiter.** Eine spätere Freigabe hebt eine
   Ablehnung auf und umgekehrt.
+  Zurücknehmen lässt sich keine von beiden: Einen Weg zurück zur Einordnung nach den
+  Regeln 3 bis 11 gibt es nicht.
 - **Der Fingerabdruck sperrt nicht.** Er ist grob (Art, Datei, Definition); ein zweiter,
   anderer Fehler in derselben Funktion trüge denselben. Gleicht ein neuer Fund einem
   abgelehnten, geht er an den Nutzer (Regel 4), nie still weg. Ein Fingerabdruck `null`
@@ -76,7 +78,8 @@ und der Nutzer entscheidet mit `--accept`.
 python scripts/plan_to_tasks.py fix-task --verdicts <findings.json> [--accept <n>[,<n>…]] [--decline <n>[,<n>…]]
 ```
 
-- `<n>` ist die Nummer des Funds in `findings.json`. `--accept` und `--decline` setzt der
+- `<n>` ist die Nummer des Funds in `findings.json`; bei `verdicts.jsonl` ist es die
+  Position der Zeile unter den Fund-Zeilen der Datei, ohne `_meta`. `--accept` und `--decline` setzt der
   Hauptagent nur nach der Antwort des Nutzers (G1).
 - `fix-task` schreibt `.skills/cache/tasks/triage.json`: jeder Fund mit `class`, `rule` und
   `note`, dazu `fix_task` mit den Nummern der Funde, die in die Fix-Task gehen, und
