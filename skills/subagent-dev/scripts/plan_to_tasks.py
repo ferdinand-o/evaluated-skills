@@ -1845,6 +1845,10 @@ def _list_findings(items: list, root: Path, free: bool, numbers: list | None = N
     return out
 
 
+class NoFindings(PlanParseError):
+    """Die Datei ist lesbar, trägt aber keinen Fund, der zu beheben wäre (leer, alle widerlegt)."""
+
+
 def _deep_review_findings(path: Path, whole: dict, root: Path) -> list[dict]:
     """`findings.json` von `review_kit.py merge`: `_meta.skill` ist `deep-review`, und `_meta`
     hat kein `packet` — das trägt nur `results/<id>.json`, das Ergebnis eines Pakets. Ein
@@ -1890,10 +1894,10 @@ def _findings_list(path: Path, whole: dict, what: str, root: Path, free: bool,
     if not isinstance(items, list):
         raise PlanParseError(f"{path}: `findings` ist keine Liste")
     if not items:
-        raise PlanParseError(f"{path}: {what} ohne Funde")
+        raise NoFindings(f"{path}: {what} ohne Funde")
     numbers = [n for n, item in enumerate(items, 1) if not (skip_refuted and _is_refuted(item))]
     if not numbers:
-        raise PlanParseError(f"{path}: alle {len(items)} Funde sind {FIX_REFUTED} — nichts zu beheben")
+        raise NoFindings(f"{path}: alle {len(items)} Funde sind {FIX_REFUTED} — nichts zu beheben")
     return _list_findings([items[n - 1] for n in numbers], root, free, numbers)
 
 
@@ -1907,7 +1911,7 @@ def _verdict_findings(path: Path, rows: list[tuple[int, object]], root: Path) ->
         raise PlanParseError(f"{path}: Format nicht erkannt — verdicts.jsonl braucht je Zeile ein Objekt")
     kept = [(n, r) for n, r in rows if "_meta" not in r and r.get("status") in FIX_STATUSES]
     if not kept:
-        raise PlanParseError(f"{path}: keine Funde mit Status {'/'.join(FIX_STATUSES)}")
+        raise NoFindings(f"{path}: keine Funde mit Status {'/'.join(FIX_STATUSES)}")
     out = []
     for lineno, r in kept:
         fid = r.get("id")
@@ -1956,7 +1960,7 @@ def _read_findings(path: Path) -> list[dict]:
         return _verdict_findings(path, rows, root)
     if isinstance(whole, list):
         if not whole:
-            raise PlanParseError(f"{path}: /code-review-Liste ohne Funde")
+            raise NoFindings(f"{path}: /code-review-Liste ohne Funde")
         return _list_findings(whole, root, free=True)
     meta_only = isinstance(whole, dict) and set(whole) == {"_meta"}
     if meta_only and not (isinstance(whole["_meta"], dict) and whole["_meta"].get("skill") == "deep-review"):
@@ -2067,15 +2071,18 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
     höchste der Tasks aus `gate.json`, deren Dateien die Funde berühren (sonst `opus`).
     `accept` und `decline` sind Nummern von Funden; sie gelten ab diesem Aufruf für die `id`.
     Ohne Fund für die Fix-Task ist das ein `PlanParseError` mit der Zahl je Klasse;
-    `triage.json` steht dann trotzdem. Dann und ohne `triage.py` entfallen `fix-task.md`
-    und `rules-fix-task.md` einer früheren Runde: Sie passen nicht mehr zur Einordnung.
+    `triage.json` steht dann trotzdem. Dann, ohne Fund in der Datei und ohne `triage.py`
+    entfallen `fix-task.md` und `rules-fix-task.md` einer früheren Runde: Sie passen nicht
+    mehr zur Einordnung. In den beiden letzten Fällen läuft keine Triage, und auch ihre
+    `triage.json` mit dem alten `run` entfällt.
     """
     verdicts_path, out_dir = Path(verdicts_path), Path(out_dir)
-    numbered = triage_numbers(verdicts_path)
     try:
+        numbered = triage_numbers(verdicts_path)
         triage = _load_triage()
-    except TriageUnavailable:
+    except (NoFindings, TriageUnavailable):
         _remove_fix_task(out_dir)
+        (out_dir / TRIAGE_NAME).unlink(missing_ok=True)
         raise
     gate = _read_json(out_dir / "gate.json") or {}
     plan_name = gate.get("plan") if isinstance(gate.get("plan"), str) else NO_PLAN

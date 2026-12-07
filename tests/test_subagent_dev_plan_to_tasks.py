@@ -3751,6 +3751,18 @@ def test_fix_task_of_the_previous_round_goes_when_no_new_one_is_written(tmp_path
     assert not (out / "fix-task.md").exists() and not (out / "rules-fix-task.md").exists()
 
 
+@pytest.mark.parametrize("findings", [[], [SEVEN_FINDINGS[6]]], ids=["leer", "alle widerlegt"])
+def test_round_without_findings_removes_the_previous_fix_task_and_triage(tmp_path, findings):
+    out = tmp_path / "tasks"
+    ptt.fix_task_from_verdicts(_seven(tmp_path), out)
+    path = tmp_path / "nachpruefung.json"
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-2"}, "findings": findings}),
+                    encoding="utf-8")
+    assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 1
+    for name in ("fix-task.md", "rules-fix-task.md", "triage.json"):
+        assert not (out / name).exists(), name
+
+
 def test_accepted_rule_violation_carries_the_user_note(tmp_path):
     path = tmp_path / "findings.json"
     level_c = _triage_finding(1, kind="regelverstoss", rule="ERR-01", evidence_level="C")
