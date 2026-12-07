@@ -386,6 +386,25 @@ def test_neighbors_named_twice_are_installed_once_without_warning(tmp_path, caps
     assert "Warnung" not in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("spelling", ["Handoff", "handoff."])
+def test_neighbors_naming_the_tested_skill_in_another_spelling_is_a_fixture_error(tmp_path, spelling):
+    make_skill(tmp_path)
+    fixture = make_neighbor_fixture(tmp_path, [spelling])
+    with pytest.raises(WorkspaceError, match="neighbors"):
+        prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills", tested="handoff")
+    assert not (tmp_path / "ws" / ".claude" / "skills").exists()
+
+
+def test_neighbors_named_twice_in_two_spellings_are_installed_once(tmp_path, capsys):
+    make_skill(tmp_path, "code-standards")
+    if not (tmp_path / "skills" / "Code-Standards").is_dir():
+        pytest.skip("Dateisystem unterscheidet die Schreibweise")
+    fixture = make_neighbor_fixture(tmp_path, ["code-standards", "Code-Standards"])
+    ws = prepare(tmp_path / "ws", None, fixture, skills_root=tmp_path / "skills")
+    assert "Warnung" not in capsys.readouterr().out
+    assert [p.name for p in (ws.root / ".claude" / "skills").iterdir()] == ["code-standards"]
+
+
 @pytest.mark.parametrize("with_skill", [True, False])
 def test_neighbors_naming_the_tested_skill_is_a_fixture_error(tmp_path, with_skill):
     skill = make_skill(tmp_path)

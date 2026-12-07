@@ -135,17 +135,21 @@ def _neighbor_dirs(manifest: dict, skills_root: Path | None, tested: str | None)
         raise WorkspaceError(f"{where} muss eine Liste von Skill-Namen sein")
     if skills_root is None:
         raise WorkspaceError(f"{where} verlangt den Ordner skills/ (skills_root)")
-    found = []
-    for name in dict.fromkeys(names):
+    # Verglichen wird der aufgelöste Ordner: Windows und macOS lösen `Handoff` und
+    # `handoff.` auf denselben Ordner auf wie `handoff`.
+    tested_dir = (Path(skills_root) / tested).resolve() if tested else None
+    found: dict[Path, Path] = {}
+    for name in names:
         if Path(name).name != name or name in (".", ".."):
             raise WorkspaceError(f"{where}: {name!r} ist kein Skill-Name")
-        if name == tested:
-            raise WorkspaceError(f"{where} nennt die geprüfte Skill {name!r}")
         source = Path(skills_root) / name
+        resolved = source.resolve()
+        if name == tested or resolved == tested_dir:
+            raise WorkspaceError(f"{where} nennt die geprüfte Skill {name!r}")
         if not (source / "SKILL.md").is_file():
             raise WorkspaceError(f"{where}: Skill {name!r} nicht gefunden unter {skills_root}")
-        found.append(source)
-    return found
+        found.setdefault(resolved, source)
+    return list(found.values())
 
 
 def _install_skill(source: Path, dest: Path) -> None:
