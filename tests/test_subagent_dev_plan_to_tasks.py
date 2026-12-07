@@ -3484,6 +3484,12 @@ def test_schema2_hotspot_ignores_docs_and_test_lines():
     assert not any("Hotspot" in m for m in _schema2_messages(_schema2_plan(tasks)))
 
 
+def test_schema2_folder_is_no_hotspot_and_no_new_code_file():
+    tasks = [_schema2_task(n, [("Modify", "docs/guides/"), ("Create", f"src/pkg{n}/")]) for n in (1, 2, 3)]
+    messages = _schema2_messages(_schema2_plan(tasks))
+    assert not any("Hotspot" in m or "Modulschnitt" in m for m in messages), messages
+
+
 def test_schema2_modulschnitt_missing_with_two_new_code_files():
     tasks = [_schema2_task(1, [("Create", "src/a.py"), ("Create", "src/b.py"), ("Create", "tests/test_a.py")])]
     messages = _schema2_messages(_schema2_plan(tasks))

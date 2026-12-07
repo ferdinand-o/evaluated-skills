@@ -2333,7 +2333,10 @@ def _is_test_path(path: str) -> bool:
 
 
 def _written_code_files(task: PlanTask, verbs: tuple[str, ...] = WRITE_VERBS) -> list[str]:
-    return [f.path for f in task.files if f.verb in verbs and is_code_file(f.path) and not _is_test_path(f.path)]
+    """Code-Dateien, keine Tests und keine Ordner: Ein Ordner zählt nur für den Regelblock
+    als Code (`is_code_file`), Hotspot und Modulschnitt sprechen von Dateien."""
+    return [f.path for f in task.files if f.verb in verbs and is_code_file(f.path) and not _is_test_path(f.path)
+            and not f.path.replace("\\", "/").endswith("/")]
 
 
 def schema2_findings(text: str, doc: PlanDoc) -> list[LintFinding]:
