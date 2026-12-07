@@ -261,6 +261,16 @@ def test_script_takes_the_root_from_claude_project_dir(tmp_path):
         assert _run(SCRIPT, json.dumps(payload), elsewhere, CLAUDE_PROJECT_DIR=str(repo)).returncode == code
 
 
+def test_script_searches_from_the_cwd_when_claude_project_dir_has_no_tasks(tmp_path):
+    project = tmp_path / "repo"
+    project.mkdir()
+    worktree = tmp_path / "worktree"
+    _tasks_dir(worktree, GATE)
+    right = dict(_payload("T1-Parser", f"Arbeite {TASK_FILE} ab.", model="opus", effort="high"), cwd=str(worktree))
+    done = _run(SCRIPT, json.dumps(right), worktree, CLAUDE_PROJECT_DIR=str(project))
+    assert done.returncode == 0 and done.stderr == ""
+
+
 def test_script_reads_its_input_as_utf8(tmp_path):
     _tasks_dir(tmp_path, [{"id": 3, "model": "sonnet", "name": "T3-Prüfung", "effort": None}])
     payload = dict(_payload("T3-Prüfung", "x", model="sonnet"), cwd=str(tmp_path))

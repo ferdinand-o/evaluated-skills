@@ -136,10 +136,10 @@ def check_dispatch(payload: object, tasks_dir: Path | str) -> tuple[int, str]:
 
 
 def _find_tasks_dir(cwd: object) -> Path:
-    """Der Task-Ordner unter `CLAUDE_PROJECT_DIR`, sonst der nächste von `cwd` aufwärts;
-    gibt es keinen, der unter `cwd`."""
+    """Der Task-Ordner unter `CLAUDE_PROJECT_DIR`, wenn es ihn gibt, sonst der nächste von
+    `cwd` aufwärts (etwa in einem Worktree); gibt es keinen, der unter `cwd`."""
     root = os.environ.get("CLAUDE_PROJECT_DIR")
-    if root:
+    if root and (Path(root) / TASKS_DIR).is_dir():
         return Path(root) / TASKS_DIR
     start = Path(cwd if isinstance(cwd, str) and cwd else ".").resolve()
     return next((folder / TASKS_DIR for folder in (start, *start.parents) if (folder / TASKS_DIR).is_dir()),
