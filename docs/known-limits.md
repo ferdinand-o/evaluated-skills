@@ -2890,7 +2890,8 @@ Je Grenze: was passiert, warum nicht behoben, was man stattdessen tut.
   den Kopf einer Definition hinzufügt; die Muster je Sprache (`IMPORT_RES`, `DEFINITION_RES`
   in `parts.py`) nennt `references/parts.md`. Beißt bei Prosa in einem Docstring oder
   Kommentar, die wie ein Import oder Kopf gebaut ist (falscher Lauf), und bei einer
-  Definitionsform, die kein Muster kennt (kein Lauf).
+  Definitionsform, die kein Muster kennt (kein Lauf), etwa einem umbrochenen TypeScript-Kopf
+  ohne Modifizierer (`load(`) oder nach `= (`.
 - **Mehrzeilige Importe zählen nur mit ihrer ersten Zeile.** Eine Fortsetzungszeile ohne
   Schlüsselwort, etwa ein Name in `from x import (…)` oder eine Unit unter einem allein
   stehenden Delphi-`uses`, löst `kopplung` nicht aus.
@@ -2913,7 +2914,8 @@ Je Grenze: was passiert, warum nicht behoben, was man stattdessen tut.
   Diff-Paketen, ohne Regel-IDs und ohne Messwerte; Plan und Bericht sagen „ohne Regel-IDs —
   code-standards fehlt“ (im Bericht in der Zeile Hinweise). Ebenso läuft ein Bereich ohne
   Quelldatei mit Regeln, etwa nur `main.go`; der Hinweis lautet dann „ohne Teilprüfungen —
-  keine Quelldatei mit Regeln von code-standards im Bereich“.
+  keine Quelldatei mit Regeln von code-standards im Bereich“. Ist kein Teil fällig und ändert
+  der Bereich auch Dateien ohne Teil-Paket, läuft ebenso der ganze Bereich mit „Fassung 2“.
 - **Messwerte gibt es nur am Ziel mit sauberem Arbeitsbaum.** Weicht der Arbeitsbaum vom Ziel
   des Bereichs ab, steht im Plan „Messwerte nicht erhoben“, und der Teil `struktur` läuft nur
   noch über eine neue Quelldatei.

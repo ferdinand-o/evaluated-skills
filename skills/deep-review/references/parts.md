@@ -28,10 +28,13 @@ code-standards.
   - Python: `def` oder `class` mit Namen und danach `(`, `:` oder `[`, auch hinter `async`.
     Prosa wie „class names are …“ in einem Docstring zählt nicht.
   - TypeScript, JavaScript, Svelte: `function` (auch `function*`) und `class`, auch hinter
-    `export`, `export default`, `declare`, `abstract` oder `async`; `const`, `let` oder `var`
-    mit Pfeilfunktion oder `function` als Wert; ein Methodenkopf `name(…) {`, auch hinter
-    `async`, `static`, `private` und Verwandten. `if`, `for`, `while`, `switch` und `catch`
-    zählen nicht.
+    `export`, `export default`, `declare`, `abstract` oder `async`, hinter `export default`
+    auch ohne Namen; `const`, `let`, `var` oder ein Klassenfeld (`handle = …`, auch hinter
+    `private` und Verwandten) mit Pfeilfunktion oder `function` als Wert; ein Methodenkopf
+    `name(…) {`, auch hinter `async`, `static`, `private` und Verwandten. Parameter dürfen
+    eine Ebene innerer Klammern haben (`cb: () => void`). Endet die Zeile nach `(`, zählt
+    sie nur mit Modifizierer davor (`public async load(`) oder als `constructor(`. `if`,
+    `for`, `while`, `switch` und `catch` zählen nicht.
   - Rust: `fn`, auch hinter `pub`, `const`, `async`, `unsafe` oder `extern`; `struct`,
     `enum`, `trait`, `union` und `impl`.
   - Delphi, in jeder Schreibweise: `procedure`, `function`, `constructor`, `destructor` und
@@ -40,11 +43,16 @@ code-standards.
 - **Grenze bei mehrzeiligen Importen:** `kopplung` prüft jede geänderte Zeile für sich. Eine
   Fortsetzungszeile ohne Schlüsselwort zählt nicht, etwa ein Name in `from x import (…)` oder
   eine Unit unter einem allein stehenden Delphi-`uses`.
-- `parts.py` liest den Diff mit ungequoteten Pfaden. Einen Dateikopf, den es nicht liest
-  (ein Pfad mit `"`, `\` oder Steuerzeichen steht weiter in Anführungszeichen), zählt es
-  keiner Datei zu.
-- `plan.json` trägt `parts` mit `name`, `runs` und `reason` je Teil. Läuft keiner, sagt
-  `plan` „keine Teilprüfung fällig" und legt keine Pakete an.
+- **Grenze bei TypeScript-Köpfen:** Was sich nicht von einem Aufruf oder einem Ausdruck
+  unterscheiden lässt, zählt nicht: ein Methodenkopf ohne Modifizierer, der nach `(` endet
+  (`load(`), eine Zuweisung, die nach `= (` endet (`export const total = (`), Parameter mit
+  mehr als einer Ebene innerer Klammern und ein Rückgabetyp mit `=`, `{` oder `;`.
+- Einen Pfad in Anführungszeichen im Kopf des Diffs (C-Quoting, etwa bei `"`, `\` oder
+  Tab im Namen) entschlüsselt `parts.py`. Einen Kopf, den es nicht liest, zählt es keiner
+  Datei zu.
+- `plan.json` trägt `parts` mit `name`, `runs` und `reason` je Teil. Läuft keiner und
+  ändert der Bereich nur Quelldateien, sagt `plan` „keine Teilprüfung fällig" und legt keine
+  Pakete an (zu anderen Dateien siehe „Ohne code-standards oder ohne Quelldatei“).
 - Konnte `check` eine geänderte Datei nicht messen (`unchecked`, etwa ein Syntaxfehler oder
   ein Ordner, den code-standards ausschließt), nennt der Grund von `struktur` sie als
   „nicht gemessen — <datei>: <grund>“.
@@ -54,7 +62,8 @@ code-standards.
 Ein Teil-Paket enthält die geänderten Quelldateien ganz, am Stand des Ziels, geschnitten
 wie im Pfad-Modus. Eine Quelldatei, die der Bereich löscht, ist in keinem Teil-Paket.
 `--split-at` zusammen mit Teil-Paketen weist `plan` ab („--split-at gilt nicht mit
-Teilprüfungen“): Es gilt der Schnitt des Pfad-Modus ab `PATH_SPLIT_AT` Zeilen.
+Teilprüfungen“): Es gilt der Schnitt des Pfad-Modus ab `PATH_SPLIT_AT` Zeilen. Der Befehl
+in `_meta.generated` nennt deshalb kein `--split-at`.
 
 Was der Bereich sonst ändert, steht in `plan.json` unter `not_reviewed`: die Einträge des
 Bereichs (Doku, Tests ohne `--with-tests` und Verwandte), dazu mit eigenem Grund
@@ -103,6 +112,11 @@ code-standards fehlt".
 Dasselbe gilt, wenn der Bereich keine Quelldatei ändert, die es am Ziel gibt, etwa nur
 `main.go` oder nur eine gelöschte `.py`. Plan und Bericht sagen dann „ohne Teilprüfungen —
 keine Quelldatei mit Regeln von code-standards im Bereich".
+
+Ändert der Bereich Quelldateien, ohne dass ein Teil fällig ist, und dazu Dateien ohne
+Teil-Paket (etwa `main.go` oder eine gelöschte Quelldatei), bekommt der ganze Bereich
+ebenso „Fassung 2" in Diff-Paketen. Plan und Bericht sagen „ohne Teilprüfungen — kein Teil
+fällig, der Bereich ändert Dateien ohne Teil-Paket".
 
 ## Auftragstext je Teil
 

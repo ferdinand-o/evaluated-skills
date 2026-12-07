@@ -376,7 +376,7 @@ Danach setzt `merge` drei Felder, die nie vom Reviewer kommen:
 
 | Feld | Wert |
 | --- | --- |
-| `id` | ULID. Je Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im Laufordner); der Schlüssel ist der Fund-Schlüssel mit `kind` und `rule`, so bekommen zwei Funde derselben Stelle mit anderer Art oder Regel zwei `id`. Ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat. Urteile hängen weiter am Fund-Schlüssel ohne `kind` und `rule`: Ein Urteil trifft beide Funde derselben Stelle |
+| `id` | ULID. Je Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im Laufordner); der Schlüssel ist der Fund-Schlüssel mit `kind` und `rule`, so bekommen zwei Funde derselben Stelle mit anderer Art oder Regel zwei `id`. Ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat. Fehlt der Schlüssel in einem `ids.json` (eigenes oder des früheren Laufs), gilt dort der ältere Fund-Schlüssel ohne `kind` und `rule`, solange ihn nur dieser Fund trägt. Urteile hängen weiter am Fund-Schlüssel ohne `kind` und `rule`: Ein Urteil trifft beide Funde derselben Stelle |
 | `fingerprint` | `<kind>\|<file>\|<symbol>`: die Definition, in der die Zeile liegt (Python über `ast`, auch in `if`-, `try`-, `with`- und anderen Blöcken; Delphi und TypeScript über den letzten Kopf einer Definition). `null` ohne `kind`, ohne Zeile, außerhalb einer Definition und in anderen Sprachen |
 | `evidence_level` | `B` bei `verdict: bestätigt`, sonst `C`. Stufe A (ausgeführter Beleg) vergibt deep-review nicht, weil es nichts ausführt |
 
