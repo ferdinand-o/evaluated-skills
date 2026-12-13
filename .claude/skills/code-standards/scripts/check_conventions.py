@@ -765,7 +765,8 @@ def run_check(repo: Path, paths: list[str] | None, diff_rev: str | None, command
     try:
         _write_json(target, report)
     except OSError as exc:
-        raise UsageError(f"--out: Bericht nicht schreibbar nach {target}: {exc}") from exc
+        flag = "--out: " if out is not None else ""
+        raise UsageError(f"{flag}Bericht nicht schreibbar nach {target}: {exc}") from exc
     shown = target.relative_to(repo).as_posix() if target.is_relative_to(repo) else str(target)
     lines.extend(summary_lines(report, code, shown))
     return report, code, lines

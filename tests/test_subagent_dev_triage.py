@@ -158,6 +158,16 @@ def test_accept_after_decline_lifts_the_decline(tmp_path):
     assert _run(tmp_path, [twin])["findings"][0]["rule"] == 10
 
 
+def test_accepting_one_of_two_declined_twins_keeps_rule_four_for_the_third(tmp_path):
+    fingerprint = "regelverstoss|a.py|foo"
+    twins = [_finding(n, kind="regelverstoss", fingerprint=fingerprint) for n in (1, 2, 3)]
+    first = _run(tmp_path, twins, decline=[1, 2])
+    assert first["findings"][2]["rule"] == 4
+    second = _run(tmp_path, twins, accept=[2])
+    assert [row["rule"] for row in second["findings"]] == [1, 2, 4]
+    assert second["fix_task"] == [2]
+
+
 def test_decisions_of_another_plan_do_not_count(tmp_path):
     _run(tmp_path, [_finding(1)], decline=[1], plan="docs/plans/anderer.md")
     assert _run(tmp_path, [_finding(1)])["findings"][0]["class"] == "Beleg zuerst"
@@ -176,6 +186,49 @@ def test_unreadable_ledger_is_an_error_not_an_empty_list(tmp_path):
     path.write_text('{"_meta": {}}\nkaputt\n', encoding="utf-8")
     with pytest.raises(triage.TriageError, match="Zeile 2"):
         _run(tmp_path, [_finding(1)])
+
+
+def _ledger_file(tmp_path, text, encoding="utf-8"):
+    path = tmp_path / ".skills" / "subagent-dev" / "findings.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text(text, encoding=encoding)
+    return path
+
+
+def test_ledger_with_bom_stays_readable(tmp_path):
+    meta = json.dumps({"_meta": triage.LEDGER_META})
+    decline = json.dumps({"id": "01JE0000000000000000000001", "fingerprint": None, "decision": "decline", "plan": PLAN})
+    _ledger_file(tmp_path, f"{meta}\n{decline}\n", encoding="utf-8-sig")
+    assert _run(tmp_path, [_finding(1)])["findings"][0]["class"] == "abgelehnt"
+    assert _run(tmp_path, [_finding(1)])["findings"][0]["class"] == "abgelehnt"
+
+
+def test_line_separator_in_a_finding_keeps_the_ledger_readable(tmp_path):
+    odd = _finding(1, file="src/a b.py", fingerprint="fehler|a b.py|foo", summary="x\x85y")
+    _run(tmp_path, [odd])
+    assert _run(tmp_path, [odd])["findings"][0]["class"] == "Beleg zuerst"
+
+
+def test_ledger_without_final_newline_gets_one_before_the_next_line(tmp_path):
+    _ledger_file(tmp_path, json.dumps({"_meta": triage.LEDGER_META}))
+    _run(tmp_path, [_finding(1)])
+    assert _run(tmp_path, [_finding(1)])["findings"][0]["class"] == "Beleg zuerst"
+    assert len(_ledger(tmp_path)) == 3
+
+
+@pytest.mark.parametrize("line", [
+    {"id": ["x"], "plan": PLAN, "decision": "decline"},
+    {"id": "01JEALT", "fingerprint": ["x"], "plan": PLAN, "decision": "decline"},
+])
+def test_ledger_field_of_the_wrong_type_is_an_error_with_the_line(tmp_path, line):
+    _ledger_file(tmp_path, json.dumps({"_meta": triage.LEDGER_META}) + "\n" + json.dumps(line) + "\n")
+    with pytest.raises(triage.TriageError, match="Zeile 2"):
+        _run(tmp_path, [_finding(1)])
+
+
+def test_finding_with_a_fingerprint_that_is_no_text_is_an_error(tmp_path):
+    with pytest.raises(triage.TriageError, match="Fund 2: `fingerprint`"):
+        _run(tmp_path, [_finding(1), _finding(2, fingerprint=["x"])], decline=[2])
 
 
 def test_counts_and_summary_line(tmp_path):

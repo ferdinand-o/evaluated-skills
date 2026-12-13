@@ -101,13 +101,14 @@ def classify(finding: dict, state: dict) -> tuple[str, int, str]:
 
 def load_ledger(path: Path | str) -> list[dict]:
     """Die Zeilen der Befundliste ohne `_meta`; eine fehlende Datei ist eine leere Liste.
-    Eine Zeile, die kein JSON-Objekt ist, bricht ab: Eine Liste, die nicht lesbar ist,
-    darf keine abgelehnten Funde vergessen."""
+    Eine Zeile, die kein JSON-Objekt ist oder deren `id` oder `fingerprint` kein Text ist,
+    bricht ab: Eine Liste, die nicht lesbar ist, darf keine abgelehnten Funde vergessen.
+    Getrennt wird nur an `\n`, denn U+2028 und U+0085 stehen roh in einer Zeile."""
     path = Path(path)
     if not path.is_file():
         return []
     entries = []
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").split("\n"), 1):
         if not line.strip():
             continue
         try:
@@ -116,13 +117,18 @@ def load_ledger(path: Path | str) -> list[dict]:
             raise TriageError(f"{path}: Zeile {number} ist kein JSON: {exc}") from exc
         if not isinstance(entry, dict):
             raise TriageError(f"{path}: Zeile {number} ist kein Objekt")
+        if "id" in entry and not isinstance(entry["id"], str):
+            raise TriageError(f"{path}: Zeile {number}: `id` ist kein Text ({entry['id']!r})")
+        if not isinstance(entry.get("fingerprint"), (str, type(None))):
+            raise TriageError(f"{path}: Zeile {number}: `fingerprint` ist weder Text noch null ({entry['fingerprint']!r})")
         if "_meta" not in entry:
             entries.append(entry)
     return entries
 
 
 def ledger_state(entries: list[dict], plan: str) -> dict:
-    """Freigaben und Ablehnungen dieses Plans; je `id` gilt die letzte Zeile."""
+    """Freigaben und Ablehnungen dieses Plans; je `id` gilt die letzte Zeile. Die
+    Fingerabdrücke der abgelehnten setzt `run_triage` nach `--accept` und `--decline`."""
     last = {entry["id"]: entry for entry in entries if entry.get("plan") == plan and "id" in entry}
     state = empty_state()
     for identity, entry in last.items():
@@ -130,8 +136,6 @@ def ledger_state(entries: list[dict], plan: str) -> dict:
             state["accepted"].add(identity)
         elif entry.get("decision") == DECLINE:
             state["declined"].add(identity)
-            if entry.get("fingerprint"):
-                state["declined_fingerprints"][entry["fingerprint"]] = identity
     return state
 
 
@@ -150,18 +154,24 @@ def run_triage(numbered: list[tuple[int, dict]], *, plan: str, run: str | None, 
     sind solche Nummern; sie gelten ab diesem Aufruf für die `id` des Funds.
     """
     ledger_path = Path(ledger_path)
+    for number, finding in numbered:
+        if not isinstance(finding.get("fingerprint"), (str, type(None))):
+            raise TriageError(f"Fund {number}: `fingerprint` ist weder Text noch null ({finding['fingerprint']!r})")
     by_number = dict(numbered)
     accepted = _numbers_to_ids(set(accept), by_number, "--accept")
     declined = _numbers_to_ids(set(decline), by_number, "--decline")
     if accepted & declined:
         raise TriageError("--accept und --decline nennen denselben Fund")
-    state = ledger_state(load_ledger(ledger_path), plan)
+    entries = load_ledger(ledger_path)
+    state = ledger_state(entries, plan)
     state["accepted"] = (state["accepted"] - declined) | accepted
     state["declined"] = (state["declined"] - accepted) | declined
-    state["declined_fingerprints"] = {fp: i for fp, i in state["declined_fingerprints"].items() if i in state["declined"]}
-    for _, finding in numbered:
-        if finding_identity(finding) in declined and finding.get("fingerprint"):
-            state["declined_fingerprints"][finding["fingerprint"]] = finding_identity(finding)
+    # Aus allen noch abgelehnten `id`s neu: Ein Fingerabdruck kann mehreren gehören, und
+    # die Freigabe einer davon hebt Regel 4 für die übrigen nicht auf.
+    fingerprints = {entry["id"]: entry.get("fingerprint") for entry in entries if entry.get("plan") == plan and "id" in entry}
+    fingerprints.update((finding_identity(finding), finding.get("fingerprint")) for _, finding in numbered)
+    state["declined_fingerprints"] = {fp: identity for identity, fp in fingerprints.items()
+                                      if fp and identity in state["declined"]}
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows, lines = [], []
@@ -185,10 +195,12 @@ def run_triage(numbered: list[tuple[int, dict]], *, plan: str, run: str | None, 
 
 def _append_ledger(path: Path, lines: list[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    fresh = not path.is_file() or not path.read_text(encoding="utf-8").strip()
+    existing = path.read_text(encoding="utf-8-sig") if path.is_file() else ""
     with path.open("a", encoding="utf-8", newline="\n") as handle:
-        if fresh:
+        if not existing.strip():
             handle.write(json.dumps({"_meta": LEDGER_META}, ensure_ascii=False) + "\n")
+        elif not existing.endswith("\n"):
+            handle.write("\n")
         for line in lines:
             handle.write(json.dumps(line, ensure_ascii=False) + "\n")
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "G3-Vorlage (Spec 00 §4, Spec 30 Teil C) — wird NIE automatisch installiert. Ohne diesen Hook bleibt der Dispatch G1: Die SKILL.md verlangt description, model und effort aus gate.json, niemand sperrt. Übernehmen: scripts/dispatch_guard.py nach .claude/hooks/ kopieren, dann diesen Block in .claude/settings.json oder .claude/settings.local.json mischen. Mit Hook sperrt Claude Code einen Agent-Aufruf, dessen Name, Modell oder Effort von .skills/cache/tasks/gate.json abweicht (references/dispatch-hook.md). Ein Python-Start je Agent-Aufruf: python3, sonst python. Fehlt die Kopie oder beide, meldet der Hook „ungeprüft“ und hält nichts an.",
+  "_comment": "G3-Vorlage (Spec 00 §4, Spec 30 Teil C) — wird NIE automatisch installiert. Ohne diesen Hook bleibt der Dispatch G1: Die SKILL.md verlangt description, model und effort aus gate.json, niemand sperrt. Übernehmen: scripts/dispatch_guard.py nach .claude/hooks/ kopieren, dann diesen Block in .claude/settings.json oder .claude/settings.local.json mischen. Mit Hook sperrt Claude Code einen Agent-Aufruf, dessen Name, Modell oder Effort von .skills/cache/tasks/gate.json abweicht (references/dispatch-hook.md). Je Agent-Aufruf zwei Python-Starts: eine Probe, ob python3 startet (sonst python), dann der Hook. Fehlt die Kopie oder beide, meldet der Hook „ungeprüft“ und hält nichts an.",
   "hooks": {
     "PreToolUse": [
       {
@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "if [ ! -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_guard.py\" ]; then echo '{\"systemMessage\": \"[subagent-dev] Hook ungeprüft — .claude/hooks/dispatch_guard.py fehlt\"}'; elif command -v python3 >/dev/null 2>&1; then exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_guard.py\"; elif command -v python >/dev/null 2>&1; then exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_guard.py\"; else echo '{\"systemMessage\": \"[subagent-dev] Hook ungeprüft — kein Python\"}'; fi"
+            "command": "if [ ! -f \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_guard.py\" ]; then echo '{\"systemMessage\": \"[subagent-dev] Hook ungeprüft — .claude/hooks/dispatch_guard.py fehlt\"}'; elif python3 -c '' >/dev/null 2>&1; then exec python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_guard.py\"; elif python -c '' >/dev/null 2>&1; then exec python \"$CLAUDE_PROJECT_DIR/.claude/hooks/dispatch_guard.py\"; else echo '{\"systemMessage\": \"[subagent-dev] Hook ungeprüft — kein Python\"}'; fi"
           }
         ]
       }

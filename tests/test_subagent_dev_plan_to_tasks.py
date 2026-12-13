@@ -3484,6 +3484,12 @@ def test_schema2_hotspot_ignores_docs_and_test_lines():
     assert not any("Hotspot" in m for m in _schema2_messages(_schema2_plan(tasks)))
 
 
+def test_schema2_folder_is_no_hotspot_and_no_new_code_file():
+    tasks = [_schema2_task(n, [("Modify", "docs/guides/"), ("Create", f"src/pkg{n}/")]) for n in (1, 2, 3)]
+    messages = _schema2_messages(_schema2_plan(tasks))
+    assert not any("Hotspot" in m or "Modulschnitt" in m for m in messages), messages
+
+
 def test_schema2_modulschnitt_missing_with_two_new_code_files():
     tasks = [_schema2_task(1, [("Create", "src/a.py"), ("Create", "src/b.py"), ("Create", "tests/test_a.py")])]
     messages = _schema2_messages(_schema2_plan(tasks))
@@ -3574,6 +3580,34 @@ def test_escalate_unknown_task_and_missing_gate_exit_one(tmp_path, capsys):
     assert "Task 9" in capsys.readouterr().err
     assert ptt.main(["escalate", "--task", "1", "--out-dir", str(tmp_path / "leer")]) == 1
     assert "generate" in capsys.readouterr().err
+
+
+def test_escalate_with_a_json_fence_in_a_step(tmp_path):
+    fenced = WORK_PLAN_LAYOUT.replace(
+        "- [ ] **Step 1: Schreiben**\n",
+        "- [ ] **Step 1: Schreiben**\n\n  ```json\n  {\"ok\": true}\n  ```\n")
+    out_dir = tmp_path / "tasks"
+    result = ptt.write_tasks(ptt.parse_plan(fenced), "plan.md", out_dir)
+    text = result["task_files"][2].read_text(encoding="utf-8")
+    assert "  ```json" in text and ptt.parse_task_machine_block(text)["task_id"] == 2
+    assert ptt.escalate_task(out_dir, 2) == ("sonnet", "opus")
+    assert ptt.parse_task_machine_block(result["task_files"][2].read_text(encoding="utf-8"))["model"] == "opus"
+
+
+@pytest.mark.parametrize("closing", ["````", "```  ", "```\t"])
+def test_machine_block_closing_fence_may_be_longer_or_carry_trailing_blanks(closing):
+    text = f"# Task 1: X\n\n```json\n{{\"task_id\": 1}}\n{closing}\n"
+    assert ptt.parse_task_machine_block(text) == {"task_id": 1}
+
+
+def test_escalate_after_a_renamed_task_uses_the_file_of_the_current_title(tmp_path):
+    out_dir = tmp_path / "tasks"
+    ptt.write_tasks(ptt.parse_plan(WORK_PLAN_LAYOUT), "plan.md", out_dir)
+    renamed = ptt.write_tasks(ptt.parse_plan(WORK_PLAN_LAYOUT.replace("### Task 2: Log schreiben", "### Task 2: Protokoll")),
+                              "plan.md", out_dir)
+    assert len(list(out_dir.glob("task-2-*.md"))) == 2
+    assert ptt.escalate_task(out_dir, 2) == ("sonnet", "opus")
+    assert ptt.parse_task_machine_block(renamed["task_files"][2].read_text(encoding="utf-8"))["model"] == "opus"
 
 
 def test_escalate_cli_reports_old_and_new_model(tmp_path, capsys):
@@ -3701,6 +3735,52 @@ def test_triage_without_fixable_finding_exits_one_with_counts(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "keine Fix-Task" in err and "1 entscheiden, 1 nur Hinweis" in err
     assert (out / "triage.json").is_file() and not (out / "fix-task.md").exists()
+
+
+@pytest.mark.parametrize("second_round", ["keine Fix-Task", "Triage fehlt"])
+def test_fix_task_of_the_previous_round_goes_when_no_new_one_is_written(tmp_path, monkeypatch, second_round):
+    out = tmp_path / "tasks"
+    ptt.fix_task_from_verdicts(_seven(tmp_path), out)
+    assert (out / "fix-task.md").is_file() and (out / "rules-fix-task.md").is_file()
+    path = tmp_path / "nachpruefung.json"
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-2"}, "findings": [SEVEN_FINDINGS[2]]}),
+                    encoding="utf-8")
+    if second_round == "Triage fehlt":
+        monkeypatch.setattr(ptt, "TRIAGE_SCRIPT", tmp_path / "fehlt" / "triage.py")
+    assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 1
+    assert not (out / "fix-task.md").exists() and not (out / "rules-fix-task.md").exists()
+
+
+@pytest.mark.parametrize("findings", [[], [SEVEN_FINDINGS[6]]], ids=["leer", "alle widerlegt"])
+def test_round_without_findings_removes_the_previous_fix_task_and_triage(tmp_path, findings):
+    out = tmp_path / "tasks"
+    ptt.fix_task_from_verdicts(_seven(tmp_path), out)
+    path = tmp_path / "nachpruefung.json"
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-2"}, "findings": findings}),
+                    encoding="utf-8")
+    assert ptt.main(["fix-task", "--verdicts", str(path), "--out-dir", str(out)]) == 1
+    for name in ("fix-task.md", "rules-fix-task.md", "triage.json"):
+        assert not (out / name).exists(), name
+
+
+def test_accepted_rule_violation_carries_the_user_note(tmp_path):
+    path = tmp_path / "findings.json"
+    level_c = _triage_finding(1, kind="regelverstoss", rule="ERR-01", evidence_level="C")
+    path.write_text(json.dumps({"_meta": {"skill": "deep-review", "run": "lauf-1"}, "findings": [level_c]}),
+                    encoding="utf-8")
+    text = ptt.fix_task_from_verdicts(path, tmp_path / "tasks", accept=[1]).read_text(encoding="utf-8")
+    assert ("- Jetzt beheben — Fund F1 (src/m1.py:1): behoben (Regel ERR-01), mit Test nur, wenn die Regel "
+            "Verhalten betrifft — vom Nutzer freigegeben") in text
+
+
+def test_verdicts_number_is_the_position_of_the_finding_in_the_file(tmp_path):
+    rows = [{"_meta": {"skill": "deep-review", "schema": 1}},
+            _verdict("F1", "src/a.py", "bestätigt"), _verdict("F2", "src/b.py", "widerlegt"),
+            _verdict("F3", "src/c.py", "plausibel"), _verdict("F4", "src/d.py", "bestätigt")]
+    verdicts = _write_rows(tmp_path / "verdicts.jsonl", rows)
+    assert [n for n, _, _ in ptt.triage_numbers(verdicts)] == [1, 3, 4]
+    criteria = _criteria(ptt.fix_task_from_verdicts(verdicts, tmp_path / "tasks", accept=[3]).read_text(encoding="utf-8"))
+    assert "Fund F3 (src/c.py:3-9)" in criteria and "F4" not in criteria
 
 
 def test_triage_code_review_list_and_verdicts_go_to_the_user(tmp_path):

@@ -1015,12 +1015,14 @@ def render_task_file(task: PlanTask, doc: PlanDoc, plan_path: str,
     )
 
 
-MACHINE_BLOCK_RE = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
+MACHINE_BLOCK_RE = re.compile(r"^```json\n(.*?)\n```+[ \t]*$", re.DOTALL | re.MULTILINE)
 
 
 def _machine_block_match(text: str) -> re.Match | None:
     """Der Maschinenblock ist der letzte ```json-Zaun der Task-Datei; davor können Steps
-    oder Global Constraints des Plans eigene tragen."""
+    oder Global Constraints des Plans eigene tragen. Beide Zäune stehen am Zeilenanfang:
+    Der Zaun eines Steps ist in der Task-Datei eingerückt und zählt so nicht. Der Schlusszaun
+    darf wie in CommonMark länger sein und Leerzeichen oder Tabs dahinter tragen."""
     matches = list(MACHINE_BLOCK_RE.finditer(text))
     return matches[-1] if matches else None
 
@@ -1658,6 +1660,7 @@ def _cmd_checkpoint(args: argparse.Namespace) -> int:
 FIX_STATUSES = ("bestätigt", "plausibel")
 FIX_REFUTED = "widerlegt"   # `verdict` eines Funds in findings.json von deep-review (Spec 28): fällt weg
 FIX_TASK_NAME = "fix-task.md"
+FIX_RULES_NAME = "rules-fix-task.md"
 QUALITY_KINDS = ("group", "final")   # Prüfpunkte, an denen `checkpoint status` `quality_due` meldet
 FIX_NAME = "Fix-Funde"   # `description` des Dispatchs der Fix-Task; der Hook liest dafür ihren Maschinenblock
 FIX_LINE_RE = re.compile(r"\s*[Ll]?(\d+)(?:\s*(?:-|–|bis)\s*[Ll]?(\d+))?\s*")  # wie LINE_TEXT_RE in review_kit.py
@@ -1842,6 +1845,10 @@ def _list_findings(items: list, root: Path, free: bool, numbers: list | None = N
     return out
 
 
+class NoFindings(PlanParseError):
+    """Die Datei ist lesbar, trägt aber keinen Fund, der zu beheben wäre (leer, alle widerlegt)."""
+
+
 def _deep_review_findings(path: Path, whole: dict, root: Path) -> list[dict]:
     """`findings.json` von `review_kit.py merge`: `_meta.skill` ist `deep-review`, und `_meta`
     hat kein `packet` — das trägt nur `results/<id>.json`, das Ergebnis eines Pakets. Ein
@@ -1887,10 +1894,10 @@ def _findings_list(path: Path, whole: dict, what: str, root: Path, free: bool,
     if not isinstance(items, list):
         raise PlanParseError(f"{path}: `findings` ist keine Liste")
     if not items:
-        raise PlanParseError(f"{path}: {what} ohne Funde")
+        raise NoFindings(f"{path}: {what} ohne Funde")
     numbers = [n for n, item in enumerate(items, 1) if not (skip_refuted and _is_refuted(item))]
     if not numbers:
-        raise PlanParseError(f"{path}: alle {len(items)} Funde sind {FIX_REFUTED} — nichts zu beheben")
+        raise NoFindings(f"{path}: alle {len(items)} Funde sind {FIX_REFUTED} — nichts zu beheben")
     return _list_findings([items[n - 1] for n in numbers], root, free, numbers)
 
 
@@ -1904,7 +1911,7 @@ def _verdict_findings(path: Path, rows: list[tuple[int, object]], root: Path) ->
         raise PlanParseError(f"{path}: Format nicht erkannt — verdicts.jsonl braucht je Zeile ein Objekt")
     kept = [(n, r) for n, r in rows if "_meta" not in r and r.get("status") in FIX_STATUSES]
     if not kept:
-        raise PlanParseError(f"{path}: keine Funde mit Status {'/'.join(FIX_STATUSES)}")
+        raise NoFindings(f"{path}: keine Funde mit Status {'/'.join(FIX_STATUSES)}")
     out = []
     for lineno, r in kept:
         fid = r.get("id")
@@ -1953,7 +1960,7 @@ def _read_findings(path: Path) -> list[dict]:
         return _verdict_findings(path, rows, root)
     if isinstance(whole, list):
         if not whole:
-            raise PlanParseError(f"{path}: /code-review-Liste ohne Funde")
+            raise NoFindings(f"{path}: /code-review-Liste ohne Funde")
         return _list_findings(whole, root, free=True)
     meta_only = isinstance(whole, dict) and set(whole) == {"_meta"}
     if meta_only and not (isinstance(whole["_meta"], dict) and whole["_meta"].get("skill") == "deep-review"):
@@ -2005,21 +2012,27 @@ def triage_numbers(verdicts_path: Path | str) -> list[tuple[int, dict, dict | No
 
     Aus `findings.json` von deep-review und aus der Liste von `/code-review` zählt jeder
     Eintrag mit seiner Nummer in der Datei, auch ein widerlegter (er hat keinen Fund für
-    die Fix-Task). Aus `verdicts.jsonl` zählen die Zeilen mit Status aus `FIX_STATUSES`;
-    sie tragen keine Felder für die Einordnung.
+    die Fix-Task). Aus `verdicts.jsonl` zählen die Zeilen mit Status aus `FIX_STATUSES`,
+    mit ihrer Nummer unter allen Fund-Zeilen der Datei (ohne `_meta`); sie tragen keine
+    Felder für die Einordnung.
     """
     verdicts_path = Path(verdicts_path)
     cleaned = _read_findings(verdicts_path)  # nie leer: jedes Format meldet „ohne Funde“ selbst
+    text = verdicts_path.read_text(encoding="utf-8-sig")
     try:
-        whole = json.loads(verdicts_path.read_text(encoding="utf-8-sig"))
+        whole = json.loads(text)
     except ValueError:
         whole = None
     items = whole if isinstance(whole, list) else whole.get("findings") if isinstance(whole, dict) else None
     if isinstance(items, list):
         by_id = {f["id"]: f for f in cleaned}
         return [(n, item, by_id.get(f"F{n}")) for n, item in enumerate(items, 1) if isinstance(item, dict)]
+    # `_read_findings` hat jede Zeile schon als Objekt gelesen; seine Auswahl ist dieselbe.
+    rows = [whole] if isinstance(whole, dict) else [json.loads(line) for line in text.split("\n") if line.strip()]
+    numbers = [n for n, row in enumerate((row for row in rows if "_meta" not in row), 1)
+               if row.get("status") in FIX_STATUSES]
     return [(n, {"file": f["path"], "line": f["lines"], "summary": f["reason"] or f["id"]}, f)
-            for n, f in enumerate(cleaned, 1)]
+            for n, f in zip(numbers, cleaned)]
 
 
 def _triage_run_id(verdicts_path: Path) -> str | None:
@@ -2031,16 +2044,21 @@ def _triage_run_id(verdicts_path: Path) -> str | None:
     return meta.get("run") if isinstance(meta, dict) and isinstance(meta.get("run"), str) else None
 
 
+def _remove_fix_task(out_dir: Path) -> None:
+    for name in (FIX_TASK_NAME, FIX_RULES_NAME):
+        (out_dir / name).unlink(missing_ok=True)
+
+
 def _fix_criterion(triage, row: dict, raw: dict, finding: dict) -> str:
     """Der Akzeptanzsatz eines Funds in der Fix-Task, je Klasse und Art."""
     where = f"Fund {finding['id']} ({_loc(finding['path'], finding.get('lines'))})"
     if row["class"] == triage.PROOF_FIRST:
         return (f"Beleg zuerst — {where}: ein Versuch für einen roten Test; gelingt er, beheben, "
                 "sonst nichts ändern und vorlegen")
+    suffix = " — vom Nutzer freigegeben" if row["rule"] == 2 else ""
     if raw.get("kind") == "regelverstoss":
         rule = f" (Regel {raw['rule']})" if raw.get("rule") else ""
-        return f"Jetzt beheben — {where}: behoben{rule}, mit Test nur, wenn die Regel Verhalten betrifft"
-    suffix = " — vom Nutzer freigegeben" if row["rule"] == 2 else ""
+        return f"Jetzt beheben — {where}: behoben{rule}, mit Test nur, wenn die Regel Verhalten betrifft{suffix}"
     return f"Jetzt beheben — {where}: roter Test, dann behoben{suffix}"
 
 
@@ -2053,11 +2071,19 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
     höchste der Tasks aus `gate.json`, deren Dateien die Funde berühren (sonst `opus`).
     `accept` und `decline` sind Nummern von Funden; sie gelten ab diesem Aufruf für die `id`.
     Ohne Fund für die Fix-Task ist das ein `PlanParseError` mit der Zahl je Klasse;
-    `triage.json` steht dann trotzdem.
+    `triage.json` steht dann trotzdem. Dann, ohne Fund in der Datei und ohne `triage.py`
+    entfallen `fix-task.md` und `rules-fix-task.md` einer früheren Runde: Sie passen nicht
+    mehr zur Einordnung. In den beiden letzten Fällen läuft keine Triage, und auch ihre
+    `triage.json` mit dem alten `run` entfällt.
     """
     verdicts_path, out_dir = Path(verdicts_path), Path(out_dir)
-    numbered = triage_numbers(verdicts_path)
-    triage = _load_triage()
+    try:
+        numbered = triage_numbers(verdicts_path)
+        triage = _load_triage()
+    except (NoFindings, TriageUnavailable):
+        _remove_fix_task(out_dir)
+        (out_dir / TRIAGE_NAME).unlink(missing_ok=True)
+        raise
     gate = _read_json(out_dir / "gate.json") or {}
     plan_name = gate.get("plan") if isinstance(gate.get("plan"), str) else NO_PLAN
     command = f"python skills/subagent-dev/scripts/plan_to_tasks.py fix-task --verdicts {shlex.quote(str(verdicts_path))}"
@@ -2077,6 +2103,7 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
               if finding is not None and n in result["fix_task"]]
     summary = triage.summary_line(result["counts"])
     if not chosen:
+        _remove_fix_task(out_dir)
         raise PlanParseError(f"keine Fix-Task — kein Fund der Klassen „{triage.FIX_NOW}“ oder „{triage.PROOF_FIRST}“ "
                              f"({summary}); Einordnung in {out_dir / TRIAGE_NAME}")
     # „jetzt beheben“ vor „Beleg zuerst“, je Klasse in der Reihenfolge der Funde.
@@ -2105,7 +2132,7 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
     doc = PlanDoc(global_constraints=constraints, tasks=[task])
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / FIX_TASK_NAME
-    rules = rules_block(paths, out_dir / "rules-fix-task.md")
+    rules = rules_block(paths, out_dir / FIX_RULES_NAME)
     target.write_text(render_task_file(task, doc, str(verdicts_path), [], model, command, rules=rules, name=FIX_NAME),
                       encoding="utf-8")
     return target
@@ -2147,21 +2174,24 @@ def escalate_task(tasks_dir: Path | str, task_id: int) -> tuple[str, str]:
     if MODELS.index(old) == 0:
         raise EscalateError(f"Task {task_id} läuft schon mit dem höchsten Modell ({old}) — nicht weiter anheben, vorlegen")
     new, reason = MODELS[MODELS.index(old) - 1], f"Eskalation nach {old}"
-    task_files = sorted(tasks_dir.glob(f"task-{task_id}-*.md"))
-    if len(task_files) != 1:
-        raise EscalateError(f"Task {task_id}: {len(task_files)} Task-Dateien unter {tasks_dir} — erst `generate <plan>`")
-    text = task_files[0].read_text(encoding="utf-8")
+    # Der Titel aus gate.json bestimmt die Datei: Nach einem geänderten Titel liegt die alte
+    # Task-Datei noch daneben, denn `generate` räumt sie nicht weg.
+    title = entry.get("title")
+    task_file = tasks_dir / f"task-{task_id}-{_slug(title)}.md" if isinstance(title, str) else None
+    if task_file is None or not task_file.is_file():
+        raise EscalateError(f"Task {task_id}: keine Task-Datei zum Titel {title!r} unter {tasks_dir} — erst `generate <plan>`")
+    text = task_file.read_text(encoding="utf-8")
     try:
         block = parse_task_machine_block(text)
     except (PlanParseError, ValueError) as exc:
-        raise EscalateError(f"{task_files[0]}: Maschinenblock nicht lesbar: {exc}") from exc
+        raise EscalateError(f"{task_file}: Maschinenblock nicht lesbar: {exc}") from exc
     block["model"] = new
     block_json = json.dumps(block, indent=2, ensure_ascii=False)
     span = _machine_block_match(text)
     text = f"{text[:span.start()]}```json\n{block_json}\n```{text[span.end():]}"
     text = re.sub(r"^- Modell: `[^`]*` — .*$", lambda _: f"- Modell: `{new}` — {reason}", text, count=1, flags=re.MULTILINE)
     entry["model"], entry["model_reason"] = new, reason
-    task_files[0].write_text(text, encoding="utf-8")
+    task_file.write_text(text, encoding="utf-8")
     _write_json(gate_path, gate)
     return old, new
 
@@ -2311,7 +2341,10 @@ def _is_test_path(path: str) -> bool:
 
 
 def _written_code_files(task: PlanTask, verbs: tuple[str, ...] = WRITE_VERBS) -> list[str]:
-    return [f.path for f in task.files if f.verb in verbs and is_code_file(f.path) and not _is_test_path(f.path)]
+    """Code-Dateien, keine Tests und keine Ordner: Ein Ordner zählt nur für den Regelblock
+    als Code (`is_code_file`), Hotspot und Modulschnitt sprechen von Dateien."""
+    return [f.path for f in task.files if f.verb in verbs and is_code_file(f.path) and not _is_test_path(f.path)
+            and not f.path.replace("\\", "/").endswith("/")]
 
 
 def schema2_findings(text: str, doc: PlanDoc) -> list[LintFinding]:

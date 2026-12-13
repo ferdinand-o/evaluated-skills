@@ -64,7 +64,7 @@ Das verlangt diese Datei (G1); `verify` meldet den Abnehmer-Bruch (G2).
    höchstens `unverified`, nie `pass`.** Nach `pass` prüft ein Haiku-Agent den Vertrag
    ([references/contract-check.md](references/contract-check.md)) — das Ergebnis heißt
    „Vertrag geprüft", nie „reviewed". Fällt eins davon durch: Fix im selben Worktree,
-   höchstens zwei Runden; lief die Task mit Sonnet, ein Versuch mit Opus (über `plan_to_tasks.py escalate --task <N>`) in frischem
+   höchstens zwei Runden; lief die Task mit Sonnet, ein Versuch mit Opus (über `plan_to_tasks.py escalate --task <N>`; die Fix-Task lässt sich nicht eskalieren) in frischem
    Worktree; dann Eskalation an den Nutzer.
 6. **Merge und Prüfpunkt:** sequenziell nach Plan-Abhängigkeit, Tests nach jedem
    Merge, dann `plan_to_tasks.py checkpoint status --after-task <N>` (bei roten

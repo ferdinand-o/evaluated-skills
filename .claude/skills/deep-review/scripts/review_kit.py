@@ -993,10 +993,11 @@ def _new_run_dir(repo: Path, sha: str) -> tuple[str, Path]:
     raise KitError("keine freie Lauf-ID gefunden")
 
 
-def _plan_command(rng: str, profile: str, focus: str, split_at: int, with_tests: bool,
+def _plan_command(rng: str, profile: str, focus: str, split_at: int | None, with_tests: bool,
                   level=None, verify=None) -> str:
-    cmd = (f"{SCRIPT_CMD} plan --range {shlex.quote(rng)} --profile {profile} "
-           f"--focus {focus} --split-at {split_at}")
+    """Der Befehl des Plans; `split_at` None (Teil-Pakete, Schnitt des Pfad-Modus) fehlt darin."""
+    cmd = f"{SCRIPT_CMD} plan --range {shlex.quote(rng)} --profile {profile} --focus {focus}"
+    cmd += f" --split-at {split_at}" if split_at is not None else ""
     cmd += f" --level {level}" if level is not None else ""
     cmd += " --verify" if verify else ""
     return cmd + (" --with-tests" if with_tests else "")
@@ -1029,6 +1030,11 @@ def plan_level(plan) -> str:
 
 PARTS_SCRIPT = Path(__file__).resolve().parent / "parts.py"
 QUALITY_WITHOUT_RULES = "ohne Regel-IDs — code-standards fehlt"
+QUALITY_WITHOUT_SOURCES = "ohne Teilprüfungen — keine Quelldatei mit Regeln von code-standards im Bereich"
+QUALITY_PARTS_NOT_DUE = ("ohne Teilprüfungen — kein Teil fällig, der Bereich ändert Dateien ohne "
+                         "Teil-Paket")
+REASON_PART_DELETED = "Quelldatei am Ziel gelöscht — Teil-Pakete prüfen den Stand am Ziel"
+REASON_PART_NO_SOURCE = "keine Quelldatei mit Regeln von code-standards — kein Teil-Paket"
 METRICS_FILE = "metrics.json"
 METRICS_COLLECTED = "erhoben"
 
@@ -1064,7 +1070,8 @@ def _metrics_for(module, repo: Path, target: str, files: list) -> tuple:
     if head != target:
         return None, "Messwerte nicht erhoben — das Ziel ist nicht HEAD"
     try:
-        dirty = _git(repo, "status", "--porcelain", "--", *files).strip()
+        dirty = "".join(_git(repo, "status", "--porcelain", "--", *chunk)
+                        for chunk in _literal_chunks(files)).strip()
     except KitError as exc:
         return None, f"Messwerte nicht erhoben — Arbeitsbaum nicht prüfbar ({exc})"
     if dirty:
@@ -1079,22 +1086,31 @@ def _metrics_for(module, repo: Path, target: str, files: list) -> tuple:
 def _quality_parts(repo: Path, span: Span, reviewed: dict) -> dict | None:
     """Die Teilprüfungen für einen Bereich: None, wenn `parts.py` oder code-standards fehlt
     (dann gilt der Auftrag „Fassung 2“); sonst `module`, `parts` (je Teil `name`, `runs`,
-    `reason`), `sources` (die geänderten Quelldateien am Ziel), `metrics` und `metrics_note`."""
+    `reason`), `sources` (die geänderten Quelldateien, die es am Ziel gibt), `skipped` (die
+    übrigen reviewten Dateien mit Grund, Form von `not_reviewed`), `metrics` und
+    `metrics_note`. Den Diff liest `git diff` in Stücken (`_literal_chunks`), mit festen
+    Präfixen und ungequoteten Pfaden, ohne externe Diffs und Textconv."""
     module = _load_parts()
     if module is None or not module.available():
         return None
-    sources = [path for path in reviewed if module.is_source(path)]
-    diff_text = _git(repo, "diff", "--no-color", "--no-renames", f"{span.base}..{span.target}",
-                     "--", *reviewed) if reviewed else ""
+    present = _tree_entries(repo, span.target, [path for path in reviewed if module.is_source(path)])
+    sources = [path for path in reviewed if path in present]
+    skipped = [{"file": path, "reason": REASON_PART_DELETED if module.is_source(path) else REASON_PART_NO_SOURCE}
+               for path in reviewed if path not in present]
+    diff_text = "".join(
+        _git(repo, "-c", "core.quotePath=false", "diff", "--no-color", "--no-renames", "--no-ext-diff",
+             "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", f"{span.base}..{span.target}",
+             "--", *chunk)
+        for chunk in _literal_chunks(reviewed))
     metrics, note = _metrics_for(module, repo, span.target, sources)
     return {"module": module, "parts": module.part_conditions(diff_text, metrics), "sources": sources,
-            "metrics": metrics, "metrics_note": note}
+            "skipped": skipped, "metrics": metrics, "metrics_note": note}
 
 
 def _quality_plan(repo, quality: dict, resolved: str, generated: str, profile, with_tests, level, verify):
     """Der Plan mit Teil-Paketen, oder `NoPartsDue`, wenn kein Teil läuft."""
     running = [part["name"] for part in quality["parts"] if part["runs"]]
-    if not running or not quality["sources"]:
+    if not running:
         reasons = "; ".join(f"{part['name']}: {part['reason']}" for part in quality["parts"])
         raise NoPartsDue(f"{quality['module'].NONE_DUE} ({reasons})", quality["parts"])
     plan = build_path_plan(repo, quality["sources"], profile, "quality", with_tests, level=level,
@@ -1158,6 +1174,7 @@ def build_plan(repo, rng, profile, focus, split_at, with_tests, level=None, veri
     ein Urteil (`verdict`); der Plan trägt das Feld nur mit `verify: true` (ohne Feld gilt
     false, E8; so behalten Pläne ohne Prüfung Felder und Fingerabdruck)."""
     _check_plan_options(profile, focus, level)
+    given_split_at = split_at
     split_at = SPLIT_AT if split_at is None else split_at
     if not isinstance(split_at, int) or isinstance(split_at, bool) or split_at < 1:
         raise KitError(f"split_at muss eine positive Zahl sein, nicht {split_at!r}")
@@ -1173,9 +1190,22 @@ def build_plan(repo, rng, profile, focus, split_at, with_tests, level=None, veri
     quality_note = None
     if focus == "quality":
         quality = _quality_parts(repo, span, reviewed)
-        if quality is not None:
-            return _quality_plan(repo, quality, resolved, command, profile, with_tests, level, verify)
-        quality_note = QUALITY_WITHOUT_RULES
+        due = quality is not None and any(part["runs"] for part in quality["parts"])
+        if quality is None:
+            quality_note = QUALITY_WITHOUT_RULES
+        elif not quality["sources"]:
+            quality_note = QUALITY_WITHOUT_SOURCES
+        elif not due and quality["skipped"]:
+            # Kein Teil fällig, aber Dateien ohne Teil-Paket: Damit sie nicht still entfallen,
+            # bekommt der ganze Bereich „Fassung 2“.
+            quality_note = QUALITY_PARTS_NOT_DUE
+        else:
+            if given_split_at is not None and due:
+                raise KitError(f"--split-at gilt nicht mit Teilprüfungen (Fokus quality): Teil-Pakete "
+                               f"schneidet der Pfad-Modus ab PATH_SPLIT_AT = {PATH_SPLIT_AT} Zeilen")
+            return _quality_plan(repo, {**quality, "not_reviewed": not_reviewed + quality["skipped"]}, resolved,
+                                 _plan_command(rng, profile, focus, None, with_tests, level, verify),
+                                 profile, with_tests, level, verify)
 
     packed = _pack(reviewed, focus, split_at, packet_size, repo, span)
     split = len(packed) > 1
@@ -1421,8 +1451,9 @@ def _path_command(paths: list, profile: str, focus: str, with_tests: bool, level
 
 
 def _part_packets(packed: list, quality: dict) -> list:
-    """Je laufendem Teil eine Kopie der Pakete des Pfads, mit `part` und den Regel-IDs des
-    Auftrags (`rules`), an denen `record` einen Fund prüft."""
+    """Je laufendem Teil eine Kopie der Pakete des Pfads, mit `part`, den Regel-IDs des
+    Auftrags (`rules`) und denselben IDs je Abschnitt des Regelblocks (`rule_sections`), an
+    denen `record` einen Fund für die Sprache seiner Datei prüft."""
     module, packets = quality["module"], []
     for part in quality["parts"]:
         if not part["runs"]:
@@ -1433,7 +1464,7 @@ def _part_packets(packed: list, quality: dict) -> list:
             except module.PartsError as exc:
                 raise KitError(f"Teilprüfung {part['name']}: {exc}") from None
             packets.append({**packet, "id": f"{part['name']}-{packet['id']}", "part": part["name"],
-                            "rules": rules["ids"]})
+                            "rules": rules["ids"], "rule_sections": rules["sections"]})
     return packets
 
 
@@ -1485,6 +1516,7 @@ def build_path_plan(repo, paths, profile, focus, with_tests, *, level=None, targ
         # Der Bereich, den der Nutzer nannte; `range` ist der des Pfad-Modus (Ziel ohne die Dateien).
         head.update({"parts": quality["parts"], "quality_range": quality["range"],
                      "metrics": quality["metrics_note"]})
+        not_reviewed = quality["not_reviewed"] + not_reviewed
     return _write_new_plan(repo, span, quality["generated"] if quality is not None else
                            _path_command(wanted, profile, focus, with_tests, level, target, verify),
                            head, profile, focus, level, PATH_SPLIT_AT, PATH_PACKET_SIZE,
@@ -6031,14 +6063,16 @@ def _has_delphi(packet: dict) -> bool:
 class _PromptInputs(NamedTuple):
     """Was für alle Pakete eines Plans gleich ist: der Auftragstext (`_brief_text`), das Soll
     (`_soll_text`, None ohne), die Delphi-Prüfliste (`_delphi_text`; None, wenn kein Paket
-    sie braucht), im Pfad-Modus Pfade und Ziel (`paths`, `target`; sonst None) und die
-    Hinweise des Plans (`notes`, alle Pakete)."""
+    sie braucht), im Pfad-Modus Pfade und Ziel (`paths`, `target`; sonst None), die
+    Hinweise des Plans (`notes`, alle Pakete) und bei Teil-Paketen den Bereich des Aufrufs
+    (`quality_range`; sonst None)."""
     task: str
     soll: str | None
     delphi: str | None
     paths: tuple | None = None
     target: str | None = None
     notes: tuple = ()
+    quality_range: str | None = None
 
 
 def _prompt_inputs(repo: Path, plan: dict, delphi: bool) -> _PromptInputs:
@@ -6048,7 +6082,8 @@ def _prompt_inputs(repo: Path, plan: dict, delphi: bool) -> _PromptInputs:
                          _delphi_text() if delphi else None,
                          tuple(plan["paths"]) if path_mode else None,
                          plan["target"] if path_mode else None,
-                         tuple(plan.get("notes") or ()))
+                         tuple(plan.get("notes") or ()),
+                         plan.get("quality_range"))
 
 
 def _part_task(directory: Path, packet: dict) -> str:
@@ -6087,7 +6122,8 @@ def write_prompt(run_path, packet, block, level, *, inputs=None):
     sie steht nur in der letzten Zeile), der Auftragstext aus
     `references/review-brief.md` (`_brief_text`, nach dem Fokus des Plans), der Bereich
     `<von>..<bis>` (`packet["range"]`; bei einem Paket mit `spans` dazu die Spanne als
-    `datei:von-bis`; im Pfad-Modus dazu der Pfad und das Ziel), die Stufe `level`, im Profil `checkpoint` das Soll
+    `datei:von-bis`; im Pfad-Modus dazu der Pfad und das Ziel, bei einem Teil-Paket der
+    Bereich des Aufrufs `quality_range`, auf den sich `origin` bezieht), die Stufe `level`, im Profil `checkpoint` das Soll
     (Inhalt der Datei aus `--soll-file`) unter „## Soll“, der Paketblock `block` (Text von
     `packets/<id>.md` ohne Kopfzeile, ohne Änderung), bei Delphi-Dateien im Paket (`files`) die
     Prüfliste `references/delphi.md` ohne ihren HTML-Kopf, die Hinweise des Plans zu diesem
@@ -6120,6 +6156,10 @@ def write_prompt(run_path, packet, block, level, *, inputs=None):
     if inputs.paths:
         area += (f"\n\nPfad: `{','.join(inputs.paths)}` am Ziel `{inputs.target}` — die Dateien "
                  "des Pfads stehen im Diff als neu; geprüft wird ihr Stand am Ziel.")
+    if packet.get("part") and inputs.quality_range:
+        area += (f"\n\nBereich des Aufrufs: `{inputs.quality_range}` — `origin` bezieht sich auf "
+                 "diesen Bereich: `diff`, wenn er den Mangel eingeführt oder vergrößert hat, sonst "
+                 "`vorbestehend`.")
     if shown_spans:
         area += (f"\n\nSpanne: `{shown_spans}` — geändert sind nur diese Zeilen; der Rest der "
                  "Datei steht auf dem Stand des Ziels.")
@@ -6996,7 +7036,7 @@ REPORT_NONE = "keine"            # Pflichtzeile ohne Inhalt
 REPORT_NO_DATA = "—"             # Zelle ohne Wert: kein Ergebnis, kein Gegenstellen-Speicher
 NOT_COLLECTED_QUALITY = "Gegenstellen nicht gesammelt (Fokus quality)"
 # Gründe unter not_reviewed, die Quellcode betreffen: im Bericht mit ihren Dateien genannt.
-REPORT_SOURCE_REASONS = (REASON_SOURCE_NOT_UTF8,)
+REPORT_SOURCE_REASONS = (REASON_SOURCE_NOT_UTF8, REASON_PART_DELETED, REASON_PART_NO_SOURCE)
 REPORT_TRUST_NOTE = (
     "Dass je Paket ein Review lief, ist Auskunft des Hauptagenten, kein Beleg; belegt ist nur, "
     "was `audit` an angenommenen Ergebnissen zählt.")
@@ -7312,15 +7352,20 @@ def _is_code_review(tool: str) -> bool:
 
 def _part_finding(item, index: int, packet: dict):
     """Ein Fund in einem Teil-Paket (Spec 30, Teil E): nur mit `rule` aus den Regeln dieses
-    Auftrags, einer Zeile, `origin`, und `value` oder `failure_scenario`. `kind` setzt das
-    Skript auf `struktur`; fehlt `spec_gap`, gilt `false`."""
+    Auftrags, die für die Sprache seiner Datei gelten (`rule_sections`, `parts.rule_allowed`;
+    ein Plan ohne das Feld prüft gegen `rules`), einer Zeile, `origin`, und `value` oder
+    `failure_scenario`. `kind` setzt das Skript auf `struktur`; fehlt `spec_gap` oder ist es
+    null, gilt `false`."""
     if not isinstance(item, dict):
         return item
     where = f"Fund {index} (Teil-Paket {packet['id']})"
     allowed = packet.get("rules") or []
-    if item.get("rule") not in allowed:
-        raise KitError(f"{where}: rule {item.get('rule')!r} steht nicht im Auftrag dieses Pakets "
-                       f"(Regeln: {', '.join(allowed) or 'keine'}) — nicht angenommen")
+    sections = packet.get("rule_sections")
+    module = _load_parts() if isinstance(sections, dict) else None
+    rule = item.get("rule")
+    if not (module.rule_allowed(rule, sections, str(item.get("file"))) if module else rule in allowed):
+        raise KitError(f"{where}: rule {rule!r} steht nicht im Auftrag dieses Pakets für "
+                       f"{item.get('file')} (Regeln: {', '.join(allowed) or 'keine'}) — nicht angenommen")
     if item.get("line") in (None, ""):
         raise KitError(f"{where} ohne line — ein Teil-Fund nennt eine Zeile")
     if item.get("origin") is None:
@@ -7328,7 +7373,7 @@ def _part_finding(item, index: int, packet: dict):
     scenario = item.get("failure_scenario")
     if item.get("value") is None and not (isinstance(scenario, str) and scenario.strip()):
         raise KitError(f"{where} ohne value und ohne failure_scenario — eines von beiden ist Pflicht")
-    return {**item, "kind": PART_KIND, "spec_gap": item.get("spec_gap", False)}
+    return {**item, "kind": PART_KIND, "spec_gap": False if item.get("spec_gap") is None else item["spec_gap"]}
 
 
 def record(run_path, packet, tool, payload_path, no_block=False):
@@ -7368,7 +7413,9 @@ def record(run_path, packet, tool, payload_path, no_block=False):
     ignored = None
     if tool in LEVELLESS_TOOLS:
         ignored, stufe = stufe, None
-    findings = [_clean_finding(item, i, repo) for i, item in enumerate(items, 1)]
+    # `kind` prüft erst der strenge Durchgang unten: In einem Teil-Paket setzt ihn das Skript.
+    findings = [_clean_finding({**item, "kind": None} if isinstance(item, dict) else item, i, repo)
+                for i, item in enumerate(items, 1)]
     with _plan_lock(directory, run_id):
         plan = _read_plan(directory / "plan.json", run_id)
         ids = [p["id"] for p in plan["packets"]]
@@ -7380,8 +7427,6 @@ def record(run_path, packet, tool, payload_path, no_block=False):
             raise KitError(f"Paket {packet} von Lauf {run_id} hat schon ein Ergebnis "
                            f"({_shown_path(repo, target)}) — ein zweites wird nicht angenommen")
         spec = plan["packets"][ids.index(packet)]
-        if spec.get("part"):
-            items = [_part_finding(item, i, spec) for i, item in enumerate(items, 1)]
         expected = spec.get("marker")
         valid = isinstance(marke, str) and marke == expected
         if not no_block:
@@ -7407,7 +7452,9 @@ def record(run_path, packet, tool, payload_path, no_block=False):
             raise KitError(f"stufe {stufe!r} ist keine Stufe aus {', '.join(LEVELS)} — nicht "
                            "angenommen")
         # Erst wenn Paket, Marke und Stufe stimmen, zählen die Felder für die Triage: Wer das
-        # falsche Paket nennt, soll das lesen, nicht einen Befund über `kind`.
+        # falsche Paket nennt, soll das lesen, nicht einen Befund über `kind` oder `rule`.
+        if spec.get("part"):
+            items = [_part_finding(item, i, spec) for i, item in enumerate(items, 1)]
         findings = [_clean_finding(item, i, repo, strict=True) for i, item in enumerate(items, 1)]
         shown = "-" if str(payload_path) == "-" else _shown_path(repo, payload_path)
         generated = (f"{SCRIPT_CMD} record --run {run_id} --packet {packet} --tool "
@@ -7691,14 +7738,23 @@ def _python_symbol(data: bytes, path: str, line: int) -> str | None:
         return None
     names, node = [], tree
     while True:
-        inner = next((child for child in ast.iter_child_nodes(node)
-                      if isinstance(child, (*_FUNCS, ast.ClassDef))
-                      and min([child.lineno] + [d.lineno for d in child.decorator_list]) <= line
+        inner = next((child for child in _definitions_below(node)
+                      if min([child.lineno] + [d.lineno for d in child.decorator_list]) <= line
                       <= (child.end_lineno or child.lineno)), None)
         if inner is None:
             return ".".join(names) or None
         names.append(inner.name)
         node = inner
+
+
+def _definitions_below(node):
+    """Die Funktionen und Klassen unter `node`, auch in Blöcken (`if`, `try`, `with`, Schleifen,
+    `match`), aber nicht in einer anderen Funktion oder Klasse."""
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (*_FUNCS, ast.ClassDef)):
+            yield child
+        elif isinstance(child, (ast.stmt, ast.excepthandler, ast.match_case)):
+            yield from _definitions_below(child)
 
 
 def _last_head_symbol(text: str, line: int, pattern: re.Pattern) -> str | None:
@@ -7751,26 +7807,35 @@ def _read_ids(path: Path) -> dict:
 
 
 def _stamp_findings(directory: Path, repo: Path, plan: dict, merged: list) -> None:
-    """`id`, `fingerprint` und `evidence_level` in jeden vereinigten Fund schreiben.
-
-    Die `id` ist je Fund-Schlüssel und Lauf dieselbe bei erneutem `merge` (`ids.json` im
-    Laufordner); ein nur übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat.
-    Stufe B verlangt die Bestätigung im frischen Kontext (`verdict: bestätigt`), sonst C;
-    Stufe A vergibt dieses Skript nicht, weil es nichts ausführt.
-    """
+    """`id`, `fingerprint` und `evidence_level` in jeden vereinigten Fund schreiben. Die `id`
+    ist je Schlüssel (`_id_key`) und Lauf dieselbe bei erneutem `merge` (`ids.json`); ein nur
+    übernommener Fund behält die aus dem Lauf, der ihn gemeldet hat. Fehlt der Schlüssel in
+    einem `ids.json` (eigenes oder des früheren Laufs), gilt dort `_finding_key`, solange ihn
+    nur dieser Fund trägt. Stufe B verlangt `verdict: bestätigt` (Bestätigung im frischen
+    Kontext), sonst C; Stufe A vergibt das Skript nicht, weil es nichts ausführt."""
     run_id = plan["_meta"]["run"]
     ids = _read_ids(directory / IDS_FILE)
+    shared = Counter(_finding_key(finding) for finding in merged)
     for finding in merged:
-        key = _finding_key(finding)
+        key = _id_key(finding)
         if key not in ids:
+            old_key = _finding_key(finding)
+            lookup = (key, old_key) if shared[old_key] == 1 else (key,)
             earlier = finding.get("reused_from") if not finding.get("packets") else None
-            ids[key] = _read_ids(directory.parent / str(earlier) / IDS_FILE).get(key) if earlier else None
-            ids[key] = ids[key] or new_ulid()
+            stores = [ids] + ([_read_ids(directory.parent / str(earlier) / IDS_FILE)] if earlier else [])
+            found = next((store[name] for store in stores for name in lookup if name in store), None)
+            ids[key] = found or new_ulid()
         finding["id"] = ids[key]
         finding["fingerprint"] = finding_fingerprint(finding, repo, plan.get("target") or "HEAD")
         finding["evidence_level"] = LEVEL_CONFIRMED if finding.get("verdict") == "bestätigt" else LEVEL_OPEN
     write_json(directory / IDS_FILE, {"generated": f"{SCRIPT_CMD} merge --run {run_id}", "run": run_id},
                {"ids": {key: ids[key] for key in sorted(ids)}})
+
+
+def _id_key(finding: dict) -> str:
+    """Schlüssel eines Funds in `ids.json`: `_finding_key` mit `kind` und `rule`, weil `merge`
+    Funde derselben Stelle mit anderer Art oder Regel getrennt hält."""
+    return json.dumps([_finding_key(finding), finding.get("kind"), finding.get("rule")], ensure_ascii=False)
 
 
 def _source_key(file, packet, reused_from, line, summary, scenario) -> str:
@@ -8265,7 +8330,8 @@ def _report_text(directory: Path, run_id: str, state: _RunState) -> str:
     Gegenstellen-Speicher, angenommenen Ergebnissen und `findings.json` (`_RunState`):
     Kopfzeile `<!-- skill | schema | generated: python scripts/review_kit.py report --run
     <lauf> | run | range | profile | focus | level | tool -->` (im Pfad-Modus `path: <pfade>`
-    statt `range` und der Titel `# deep-review Pfad <pfade>`; `level` fehlt bei Fokus
+    statt `range` und der Titel `# deep-review Pfad <pfade>`, bei Teil-Paketen ergänzt um
+    `— Teilprüfungen zu <quality_range>`; `level` fehlt bei Fokus
     security; `tool` die Werkzeuge der angenommenen Ergebnisse nach `_canonical_tool`, ohne
     Ergebnis das des Plans), Titel, `Funde: <N>` mit je Fund einer Zeile, Pakettabelle (bei
     einem Paket mit `spans` in der Spalte Dateien `<n> (<datei>:<von>-<bis>)`),
@@ -8290,6 +8356,8 @@ def _report_text(directory: Path, run_id: str, state: _RunState) -> str:
     if plan.get("mode") == "path":
         head["path"] = ",".join(plan["paths"])
         title = f"# deep-review Pfad {head['path']}"
+        if plan.get("quality_range"):
+            title += f" — Teilprüfungen zu {plan['quality_range']}"
     else:
         head["range"] = plan.get("range") or REPORT_NO_DATA
         title = f"# deep-review {head['range']}"
