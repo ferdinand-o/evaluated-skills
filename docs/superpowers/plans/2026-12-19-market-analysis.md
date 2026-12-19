@@ -56,7 +56,7 @@ rechnet“.
 - [x] **Step 2: Rot sehen** — `python3 -m pytest tests/test_market_analysis_score.py`.
 - [x] **Step 3: Implementieren** — die vier Skripte.
 - [x] **Step 4: Grün sehen**, volle Suite.
-- [ ] **Step 5: Commit** — erst auf Anweisung des Nutzers.
+- [x] **Step 5: Commit** — erst auf Anweisung des Nutzers.
 
 ### Task 2: Prüfskript
 
@@ -72,7 +72,7 @@ rechnet“.
 - [x] **Step 2: Rot sehen** — `python3 -m pytest tests/test_market_analysis_validate.py`.
 - [x] **Step 3: Implementieren** — Befunde Exit 1, Warnungen in `validation.json`.
 - [x] **Step 4: Grün sehen**, volle Suite.
-- [ ] **Step 5: Commit** — erst auf Anweisung des Nutzers.
+- [x] **Step 5: Commit** — erst auf Anweisung des Nutzers.
 
 ### Task 3: SKILL.md
 
@@ -90,7 +90,7 @@ rechnet“.
 
 - [x] **Step 1: Schreiben** — Ablauf, Contract, Anti-Rationalisierung, Abgrenzung, Agents.
 - [x] **Step 2: Prüfen** — `lint_skill.py`, `claude plugin validate .`, Probe-Installation.
-- [ ] **Step 3: Commit** — erst auf Anweisung des Nutzers.
+- [x] **Step 3: Commit** — erst auf Anweisung des Nutzers.
 
 ### Task 4: Evals
 
