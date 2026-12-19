@@ -4,7 +4,9 @@
     "schema": 1,
     "generated": "python scripts/validate_market_report.py report"
   },
-  "status": "pass",
+  "status": "warn",
   "findings": [],
-  "warnings": []
+  "warnings": [
+    "ACH mit weniger als zwei diagnostischen Belegen"
+  ]
 }

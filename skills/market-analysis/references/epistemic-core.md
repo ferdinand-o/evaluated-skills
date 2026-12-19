@@ -24,6 +24,7 @@
 - Zeigen zwei Zeilen dasselbe Signal (zwei Folgen derselben Messung), bekommen sie dieselbe
   `group`; sie zählen einmal. Ein Fakt in zwei Gruppen verbindet sie.
 - Zeilen mit gleicher Marke für alle drei unterscheiden nichts; das Skript streicht sie.
+- Gezählt werden nur Zeilen zu `observed`-Fakten: Eine Behauptung oder Annahme widerlegt nichts.
 - Im Zweifel `I` statt `C`: Modelle stufen milder ein als geschulte Menschen.
 
 ## Pre-Mortem

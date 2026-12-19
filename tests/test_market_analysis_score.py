@@ -124,7 +124,9 @@ def test_bear_loss_stays_visible_with_a_data_gap():
 
 
 def test_ach_drops_non_diagnostic_rows_and_counts_groups_once():
-    r = redteam()
+    d, r = dossier(), redteam()
+    for fact in d["facts"]:
+        fact.update(kind="observed", source="Notizen")
     r["ach"] = [
         {"evidence": "E1", "H1": "C", "H2": "C", "H3": "C"},  # nicht diagnostisch
         {"evidence": "E2", "H1": "I", "H2": "C", "H3": "C", "group": "g"},
@@ -132,7 +134,7 @@ def test_ach_drops_non_diagnostic_rows_and_counts_groups_once():
         {"evidence": "E4", "H1": "C", "H2": "I", "H3": "I"},
         {"evidence": "E5", "H1": "C", "H2": "I", "H3": "I"},
     ]
-    ach = run(r=r)[0]["ach"]
+    ach = run(d=d, r=r)[0]["ach"]
     assert (ach["dropped"], ach["inconsistent"], ach["leader"]) == (["E1"], {"H1": 1, "H2": 2, "H3": 2}, "H1")
 
 
@@ -143,6 +145,18 @@ def test_ach_fact_in_two_groups_counts_once():
                 {"evidence": "E2", "H1": "I", "H2": "C", "H3": "C"}]
     result, _ = run(r=r)
     assert (result["ach"]["inconsistent"]["H3"], result["verdict"]) == (1, "VALIDATE-FIRST")
+
+
+@pytest.mark.parametrize("kind", ["claim", "assumption"])
+def test_ach_counts_observed_facts_only(kind):
+    d, r = dossier(), redteam()
+    d["facts"].append({"id": "E9", "kind": kind, "text": "Alle lieben es.", "question": "Wer zahlt?"})
+    r["ach"] = [{"evidence": "E9", "H1": "C", "H2": "C", "H3": "I", "group": "g"}]
+    result, findings = run(d=d, r=r)
+    assert findings == [] and result["verdict"] == "VALIDATE-FIRST"
+    assert (result["ach"]["unobserved"], result["ach"]["diagnostic"], result["ach"]["leader"]) == (["E9"], 0, None)
+    economics = score.economics_for(econ_params(), {f["id"]: f for f in d["facts"]})
+    assert "Nicht beobachtet und nicht gezählt: E9." in score.block(result, economics)
 
 
 @pytest.mark.parametrize("rows,leader", [

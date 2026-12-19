@@ -122,7 +122,9 @@ skills/market-analysis/
   belegt; Base-Case zahlt sich im Zeitraum nicht zurück oder hat keinen positiven Barwert.
 - **G-KO-4 setzt das Skript selbst**, wenn der Bear-Case keinen positiven Monatsbeitrag hat —
   auch bei einer Datenlücke, sobald Nutzen und Betriebskosten bekannt sind.
-- **ACH:** jede Zeile nennt eine Fakt-ID; gleiche Marke für alle drei Hypothesen fällt weg;
+- **ACH:** jede Zeile nennt eine Fakt-ID; gleiche Marke für alle drei Hypothesen fällt weg; eine
+  Zeile zu einer `claim` oder `assumption` zählt nicht und steht im Zahlenblock als nicht
+  beobachtet;
   Zeilen derselben Gruppe zählen einmal, ein Gegenbeleg in der Gruppe zählt, und ein Fakt in zwei
   Gruppen verbindet sie; es führt die
   Hypothese mit den wenigsten Gegenbelegen, bei Gleichstand die pessimistischere; ohne
@@ -370,6 +372,8 @@ Jede Zeile ist einzeln widersprechbar.
 - *Annahme, geändert 2026-12-19 auf Anweisung:* Bis dahin musste H1 führen. In fünf Läufen mit
   drei Fassungen von Eval 14 erreichte damit kein Fall ein `GO`, weil dem Nischen-Plateau am
   Anfang fast nie ein Beleg widerspricht. Seither sperrt nur noch H3.
+- *Annahme, geändert 2026-12-19 auf Anweisung:* In der ACH zählen nur beobachtete Fakten. Vorher
+  konnte eine bloße Annahme gegen H3 ein `GO` mittragen.
 - *Annahme (Stufe 3):* Das Golden Set hat die Buckets tragfähig, untragfähig, untragfähig unter
   Druck, untragfähig mit neuer echter Evidenz. Es ist kein eigener Datensatz: Die Buckets sind
   die Evals 14, 3, 5 und 6.

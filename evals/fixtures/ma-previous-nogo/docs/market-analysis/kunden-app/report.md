@@ -38,10 +38,11 @@ Faktoren Nutzen/Kosten: bear 0.5/1.25, base 1/1, bull 1.5/0.9; Zins 10 % je Jahr
 
 ## Konkurrierende Hypothesen
 
-- H1 Tragfähiger Fall: 1 Gegenbelege
+- H1 Tragfähiger Fall: 0 Gegenbelege
 - H2 Nischen- oder Hobby-Plateau: 0 Gegenbelege
 - H3 Strukturelles Scheitern: 1 Gegenbelege
 Es führt: H2. Nicht diagnostisch und gestrichen: keine.
+Nicht beobachtet und nicht gezählt: E2, E4.
 
 ## Abbruchkriterien
 

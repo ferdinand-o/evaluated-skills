@@ -68,15 +68,16 @@ Skript betrifft, durch einen Test gedeckt.
   sich ein halb beurteiltes Paar neu würfeln (neues Turnier im selben Ordner), und die
   Paar-Kennung änderte sich ohne neuen Beleg (gesenkter Anker, `supports`, Reihenfolge der
   Fakten). Dazu kleinere Befunde bis zu einem Traceback und eine ACH-Zählung, die denselben
-  Fakt in zwei Gruppen doppelt nahm. Behoben und durch Tests gedeckt, außer der in
-  `known-limits` genannten ACH-Zeile auf einer Behauptung. Die Kennung enthält jetzt nur noch
+  Fakt in zwei Gruppen doppelt nahm. Behoben und durch Tests gedeckt. Die Kennung enthält jetzt nur noch
   Namen und beobachtete Fakten, auch ungünstige; vorher zählten Verdikt, Punkte und `supports`
   mit, und ein neuer Gegenbeleg hieß „keine neue Evidenz“.
 - Diese letzte Fix-Runde ist **nicht erneut gegengeprüft**.
+- Danach, auf Anweisung: **In der ACH zählen nur beobachtete Fakten.** Vorher konnte eine
+  Annahme ein `GO` mittragen. Die `kunden-app` in vier Fixtures ist nachgezogen.
 
 ## Was gemessen wurde
 
-- **Tests:** volle Suite 2809 grün, 3 übersprungen, 5 rot. Die 5 (debug-ledger bisect ×2,
+- **Tests:** volle Suite 2811 grün, 3 übersprungen, 5 rot. Die 5 (debug-ledger bisect ×2,
   deep-review kit, mobile-audit Browser-Test, rest-api-architect gate) fielen schon bei Stufe 1
   auf einem unveränderten HEAD-Worktree genauso.
 - **Lint:** `lint_skill.py skills/market-analysis --base HEAD` ohne neuen Befund; `lint-spec`
@@ -88,6 +89,7 @@ Skript betrifft, durch einen Test gedeckt.
   (80 und 75 Punkte), kein anderer Lauf rutschte auf `GO`. Nicht neu gelaufen sind 1, 2, 7 und
   13: Eval 1 schreibt keine Wertung, die früheren Läufe der anderen lagen unter 75 Punkten.
   Nach den Fixes aus der Gegenprüfung liefen 12 und 13 erneut, beide grün.
+  Nach der ACH-Regel „nur beobachtete Fakten“ liefen 5, 6, 12, 13 und 14 (zweimal), alle grün.
 - **Geänderte `GO`-Regel** (auf Anweisung, nach Stufe 3): Vorher sperrte `ACH führt nicht H1`.
   Eval 14 (`viable-case-reaches-go`) wurde damit in fünf Läufen mit drei Fassungen der Fixture
   nie `GO`, zuletzt bei allen sechs Ankern ab 75: Das Nischen-Plateau hatte gleich viele oder
@@ -128,8 +130,6 @@ Paar je Lauf, drei Runden.
 
 ## Offen für die nächste Runde
 
-- **Entscheiden:** Sollen in der ACH nur beobachtete Fakten zählen? Heute trägt auch eine
-  Annahme ein `GO` mit; das zu ändern macht das Urteil strenger.
 - Ob Rangfolgen zwischen Läufen stabil sind (dieselben Konzepte, frisches Buch).
 - `expected_value_m` schärfen: heutige Einnahmen und Prognose führen zu verschiedenen Verdikten.
 - Ob ein `GO` in den neuen Modi in der Praxis erreichbar genug ist, und ob es jetzt zu leicht ist.

@@ -104,7 +104,7 @@ def _vetoes(assessment: dict, facts: dict, economics: dict, mode: ma_modes.Mode,
 
 
 def _ach(assessment: dict, facts: dict, findings: list) -> dict:
-    dropped, groups = [], []  # je Gruppe: (Namen und Fakt-IDs, widerlegte Hypothesen)
+    dropped, unobserved, groups = [], [], []  # je Gruppe: (Namen und Fakt-IDs, widerlegte Hypothesen)
     for row in _objects(assessment.get("ach", []), "ach"):
         marks = [row.get(h) for h in HYPOTHESES]
         if not isinstance(row.get("evidence"), str) or any(m not in ("C", "I", "N") for m in marks):
@@ -113,6 +113,9 @@ def _ach(assessment: dict, facts: dict, findings: list) -> dict:
             findings.append(f"ACH: unbekannte Fakt-ID {row['evidence']}")
         if len(set(marks)) == 1:
             dropped.append(row["evidence"])
+            continue
+        if facts.get(row["evidence"], {}).get("kind") != "observed":
+            unobserved.append(row["evidence"])  # Eine Behauptung oder Annahme widerlegt nichts.
             continue
         keys = {row["evidence"], str(row.get("group") or row["evidence"])}
         against = {h for h, mark in zip(HYPOTHESES, marks) if mark == "I"}
@@ -127,7 +130,9 @@ def _ach(assessment: dict, facts: dict, findings: list) -> dict:
     if groups:
         # Bei Gleichstand gewinnt die pessimistischere Hypothese.
         leader = min(sorted(HYPOTHESES, reverse=True), key=inconsistent.get)
-    return {"inconsistent": inconsistent, "leader": leader, "dropped": dropped, "diagnostic": len(groups)}
+    out = {"inconsistent": inconsistent, "leader": leader, "dropped": dropped, "diagnostic": len(groups)}
+    # Nur wenn es welche gibt: Ältere Wertungen ohne solche Zeilen rechnen sich unverändert nach.
+    return {**out, "unobserved": unobserved} if unobserved else out
 
 
 def _kill_criteria(assessment: dict, mode_name: str, today: datetime.date, findings: list) -> list[dict]:
@@ -489,6 +494,8 @@ def block(result: dict, economics: dict) -> str:
     lines += [f"- {h} {name}: {ach['inconsistent'][h]} Gegenbelege" for h, name in HYPOTHESES.items()]
     lines.append(f"Es führt: {ach['leader'] or 'unentschieden'}. Nicht diagnostisch und gestrichen: "
                  f"{', '.join(ach['dropped']) or 'keine'}.")
+    if ach.get("unobserved"):
+        lines.append(f"Nicht beobachtet und nicht gezählt: {', '.join(ach['unobserved'])}.")
     if result["verdict"] == "GO" and ach["leader"] == "H2":
         lines.append("Das Nischen- oder Hobby-Plateau ist nicht widerlegt.")
     lines += ["", "## Abbruchkriterien", ""]
