@@ -74,6 +74,16 @@ def normalized(text: str) -> str:
     return " ".join(re.findall(r"\w+", text.casefold()))
 
 
+def without_titles(dossier: dict, text: str) -> str:
+    """Gelistete Titel fremder Werke zählen in Anführungszeichen nicht als Ich-Form oder Werbewort."""
+    titles = dossier.get("titles", [])
+    if not isinstance(titles, list) or not all(isinstance(t, str) and t.strip() for t in titles):
+        raise common.InputError("dossier.json: titles muss eine Liste von Titeln sein")
+    for title in titles:
+        text = re.sub(rf'[„“"»«]{re.escape(title)}[“”"«»]', " ", text)
+    return text
+
+
 def check_dossier(dossier: dict) -> list[str]:
     facts = facts_by_id(dossier)
     findings = []
@@ -96,7 +106,7 @@ def check_dossier(dossier: dict) -> list[str]:
             findings.append(f"{fact_id}: supports nennt mehr als {MAX_SUPPORTS} Dimensionen")
     for where, text in texts:
         for pattern, what in ((FIRST_PERSON, "Ich-Form"), (HYPE, "Werbewort")):
-            hit = pattern.search(text)
+            hit = pattern.search(without_titles(dossier, text))
             if hit:
                 findings.append(f"{where}: {what} „{hit.group(0)}“")
     return findings

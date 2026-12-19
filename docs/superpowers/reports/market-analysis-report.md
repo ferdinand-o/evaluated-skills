@@ -108,7 +108,9 @@ Skript betrifft, durch einen Test gedeckt.
 
 **Die Plugin-Agents im Lauf** — alle Evals fuhren den `general-purpose`-Rückfall.
 
-**Die Live-Recherche** — kein Eval, kein Probelauf.
+**Die Live-Recherche** — kein Eval. Ein Probelauf über zehn Konzepte mit dem
+`general-purpose`-Rückfall zeigte Suchanfragen nahe am Wortlaut der Akte und ungeprüfte
+Vergleichstitel. Die daraufhin ergänzten Regeln sind in keinem Lauf erprobt.
 
 **Die Güte des Urteils** — weder κ gegen zwei Experten auf 50 Fällen noch H und V aus dem
 Konzeptpapier. Die Evals zeigen, dass die Regeln greifen, nicht dass das Verdikt stimmt.

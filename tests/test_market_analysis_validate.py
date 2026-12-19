@@ -205,3 +205,42 @@ def test_coloured_dossier_is_reported(tmp_path, change):
     d = dossier()
     change(d)
     assert dossier_check(tmp_path, d) == 1
+
+
+TITLE = "No, I'm not a Huge Human"
+
+
+def quoted_title(tmp_path, text, titles, subject=None):
+    d = dossier()
+    d["titles"] = titles
+    d["facts"][3]["text"] = text
+    if subject:
+        d["subject"] = subject
+    write_case(tmp_path, d=d)
+    return check.main(["dossier", str(tmp_path)])
+
+
+@pytest.mark.parametrize("quoted", [f"„{TITLE}“", f"“{TITLE}”", f'"{TITLE}"', f"»{TITLE}«"])
+def test_listed_title_in_quotes_is_not_first_person_or_hype(tmp_path, quoted):
+    assert quoted_title(tmp_path, f"Ein Vergleichstitel ist {quoted}.", [TITLE]) == 0
+
+
+@pytest.mark.parametrize("text,titles", [
+    (f"Ein Vergleichstitel ist „{TITLE}“.", []),
+    (f"Ein Vergleichstitel ist {TITLE}.", [TITLE]),
+    (f"Neben „{TITLE}“ sehen wir keinen.", [TITLE]),
+])
+def test_title_exemption_needs_list_and_quotes_and_covers_only_the_title(tmp_path, text, titles):
+    assert quoted_title(tmp_path, text, titles) == 1
+
+
+@pytest.mark.parametrize("titles", ["wir", [""], [1]])
+def test_broken_title_list_is_unusable_input(tmp_path, titles):
+    assert quoted_title(tmp_path, "Ein Satz.", titles) == 3
+
+
+def test_listed_title_does_not_count_as_hype_in_report(tmp_path):
+    d = dossier()
+    d["titles"] = [TITLE]
+    build(tmp_path, prose=PROSE.replace("## Strategie-Kern", f"Nah liegt „{TITLE}“.\n\n## Strategie-Kern"), d=d)
+    assert verdict_of(tmp_path)[0] == 0, verdict_of(tmp_path)[1]

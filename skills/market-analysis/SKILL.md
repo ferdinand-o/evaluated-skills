@@ -105,7 +105,8 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/score_assessment.py" render docs/market-ana
 python3 "${CLAUDE_SKILL_DIR}/scripts/validate_market_report.py" report docs/market-analysis/<slug>
 ```
 
-Höchstens zwei Korrekturrunden. Als geprüft gilt der Bericht nur bei Exit 0 in diesem Lauf und
+„Datenlücken“ nennt Vergleichstitel und Wettbewerber der Akte ohne geöffnete Seite in `sources`
+als ungeprüft. Höchstens zwei Korrekturrunden. Als geprüft gilt der Bericht nur bei Exit 0 in diesem Lauf und
 `pass` oder `warn` in `validation.json`. Sonst: Befund nennen und den Bericht `ungeprüft`
 nennen. Ohne Python: `ungeprüft — Skripte nicht verfügbar`, kein Punktwert.
 

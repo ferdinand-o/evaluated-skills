@@ -14,6 +14,10 @@ Die Beispiele zeigen die Form; die Inhalte sind erfunden.
    "question": "Wie viele Werkstätten haben eine Zahlung zugesagt?"}]}
 ```
 
+`titles` (optional) listet Namen fremder Werke, die sonst als Ich-Form oder Werbewort gälten,
+etwa `["No, I'm not a Human"]`; ausgenommen ist nur der Titel selbst, und nur in
+Anführungszeichen.
+
 ## review-audit.json
 
 ```json

@@ -64,7 +64,7 @@ def check_report(folder: Path) -> tuple[list[str], list[str]]:
 
     for figure in unbacked_figures(URL.sub("", text), backed_values(dossier, params, economics)):
         findings.append(f"unbelegte Zahl „{figure}“: weder in Faktenakte noch Rechnung")
-    for hit in sorted({m.group(0) for m in HYPE.finditer(prose + "\n" + reasons)}):
+    for hit in sorted({m.group(0) for m in HYPE.finditer(ma_dossier.without_titles(dossier, prose + "\n" + reasons))}):
         findings.append(f"Werbewort „{hit}“")
     opening = next((line for line in prose.splitlines() if line.strip() and not line.startswith("#")), "")
     if PRAISE_OPENING.match(opening):
