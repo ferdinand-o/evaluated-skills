@@ -26,11 +26,14 @@ der Anbieter die Funktion selbst anbietet?
 
 | ID | Auslöser | hängt an |
 | --- | --- | --- |
-| G-KO-1 | Der Engpass ist unbelegt oder erfunden | D1 |
+| G-KO-1 | Der Engpass ist erfunden oder durch Belege widerlegt | D1 |
 | G-KO-2 | Strategisch inkohärent | D2 |
 | G-KO-3 | Kein Vertriebsweg | D3 |
 | G-KO-4 | Marge je Nutzer nicht tragfähig | D4 |
 | G-KO-5 | Nicht umkehrbarer Rechts-, Compliance- oder Reputationsschaden | D5 |
+
+G-KO-1 verlangt, dass der Engpass fiktiv ist oder die Belege gegen ihn sprechen. „Noch
+unbelegt“ ist nicht „widerlegt“: Fehlende Belege allein senken den Anker, sie lösen kein Veto aus.
 
 G-KO-4 setzt das Skript, wenn der P95-Nutzer im Base-Case eine negative Marge hat oder die IER
 (Preis je Inferenzkosten) unter 3 liegt; 3 bis 5 ist eine Warnung. Die Schwellen sind Regeln
