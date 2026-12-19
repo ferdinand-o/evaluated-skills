@@ -22,7 +22,7 @@
 - Gefragt ist nicht, welche Hypothese die meisten Belege hat, sondern gegen welche am wenigsten
   spricht. Belege suchen, die eine Hypothese widerlegen könnten.
 - Zeigen zwei Zeilen dasselbe Signal (zwei Folgen derselben Messung), bekommen sie dieselbe
-  `group`; sie zählen einmal.
+  `group`; sie zählen einmal. Ein Fakt in zwei Gruppen verbindet sie.
 - Zeilen mit gleicher Marke für alle drei unterscheiden nichts; das Skript streicht sie.
 - Im Zweifel `I` statt `C`: Modelle stufen milder ein als geschulte Menschen.
 

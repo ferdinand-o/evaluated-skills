@@ -4,7 +4,7 @@
     "schema": 1,
     "generated": "python scripts/rank_concepts.py schedule"
   },
-  "tournament": "9142a523bf",
+  "tournament": "3e263d52a9",
   "judge": 2,
   "cards": {
     "K1": {

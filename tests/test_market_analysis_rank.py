@@ -147,9 +147,15 @@ def test_new_claim_does_not_reopen_and_edited_facts_need_a_new_score(three):
     assert run(three, "schedule") == 0 and len(list(three.glob("matches-*"))) == 2
 
 
+def fact(number, text, kind="observed"):
+    return {"id": f"E{number}", "kind": kind, "text": text}
+
+
 def test_repeated_evidence_does_not_count():
-    fact = lambda text: {"kind": "observed", "supports": ["D1"], "text": text}
-    assert ranking._evidence([fact("Zwei zahlen."), fact("Zwei zahlen. Stand bestätigt.")]) == ["zwei zahlen"]
+    old, again = fact(1, "Zwei zahlen."), fact(2, "Zwei zahlen. Stand bestätigt.")
+    assert ranking._evidence([old, again]) == ranking._evidence([again, old]) == ["zwei zahlen"]
+    assert ranking._evidence([old, fact(10, "Zwei zahlen. Seit Mai."), fact(9, "Drei fragen.")]) == [
+        "drei fragen", "zwei zahlen"]
 
 
 def test_better_verdict_ranks_first_without_a_duel(tmp_path):
@@ -221,9 +227,8 @@ def test_half_judged_pair_blocks_a_second_tournament(three, capsys):
 
 
 def test_shortened_fact_does_not_reopen_a_pair():
-    fact = lambda text: {"kind": "observed", "supports": ["D1"], "text": text}
-    old = "Bei uns liegt eine Anfrage vor."
-    assert ranking._evidence([fact(old), fact("eine Anfrage vor.")]) == ranking._evidence([fact(old)])
+    old = fact(1, "Bei uns liegt eine Anfrage vor.")
+    assert ranking._evidence([fact(2, "eine Anfrage vor."), old]) == ranking._evidence([old])
 
 
 def test_winner_over_first_place_escalates():
@@ -232,7 +237,8 @@ def test_winner_over_first_place_escalates():
     assert not ranking._escalation(rows, {("a", "b"): [1.0]}) and not ranking._escalation(rows, {("b", "a"): [0.0]})
 
 
-@pytest.mark.parametrize("content", ["kein JSON", '{"tournament": "x", "judgements": ["m1"]}'])
+@pytest.mark.parametrize("content", ["kein JSON", '{"tournament": "x", "judgements": ["m1"]}',
+                                     "[" * 100000], ids=["text", "kein-objekt", "tief"])
 def test_unreadable_judgement_is_a_finding_not_a_crash(three, content):
     run(three, "schedule")
     judge(three, prefers("stark"))
@@ -245,6 +251,7 @@ def test_unreadable_judgement_is_a_finding_not_a_crash(three, content):
     lambda data: data["judgements"].pop(),
     lambda data: data["judgements"][0].update(winner="K1"),
     lambda data: data["judgements"][0].update(reason=""),
+    lambda data: data["judgements"][0].update(reason=None),
 ])
 def test_broken_judgement_writes_nothing(three, damage):
     run(three, "schedule")
@@ -311,3 +318,78 @@ def test_contradiction_between_pointwise_and_pairwise_is_counted(three):
     judge(three, prefers("mittel"))
     run(three, "aggregate")
     assert any("höherer Punktzahl: 1 von 1" in n for n in read(three, "ranking.json")["notes"])
+
+
+def edit(folder, name, change):
+    data = json.loads((folder / name).read_text(encoding="utf-8"))
+    change(data)
+    (folder / name).write_text(json.dumps(data), encoding="utf-8")
+
+
+def rescore(folder):
+    assert score.main(["score", str(folder)]) == 0
+
+
+def test_half_judged_tournament_is_not_replaced_in_its_own_folder(three, capsys):
+    compare(three.parent, ["stark", "mittel"])
+    run(three, "schedule")
+    judge(three, prefers("mittel"))
+    sorted(three.glob("judgement-*"))[1].unlink()
+    tid = read(three, "tournament.json")["tournament"]
+    make(three.parent, "dritt", anchor=75)
+    compare(three.parent, ["stark", "mittel", "dritt"])
+    capsys.readouterr()
+    assert run(three, "schedule") == 1
+    assert f"judgement-{tid}-" in capsys.readouterr().out
+    assert read(three, "tournament.json")["tournament"] == tid
+
+
+def test_broken_judgement_is_named_by_schedule(three, capsys):
+    run(three, "schedule")
+    judge(three, prefers("stark"))
+    broken = sorted(three.glob("judgement-*.json"))[0]
+    broken.write_text("```json", encoding="utf-8")
+    capsys.readouterr()
+    assert run(three, "schedule") == 1 and broken.name in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name,change", [
+    ("review-audit.json", lambda d: d["dimensions"]["D6"].update(anchor=50)),
+    ("dossier.json", lambda d: d["facts"].reverse()),
+    ("dossier.json", lambda d: d["facts"][-1].update(supports=[])),
+], ids=["anker", "reihenfolge", "supports"])
+def test_judged_pair_stays_without_new_evidence(three, name, change):
+    done(three)
+    edit(three.parent / "mittel", name, change)
+    rescore(three.parent / "mittel")
+    for path in three.glob("matches-*"):
+        path.unlink()
+    assert run(three, "schedule") == 0 and not list(three.glob("matches-*"))
+
+
+def test_new_adverse_evidence_reopens_the_pair(three, capsys):
+    done(three)
+    edit(three.parent / "mittel", "dossier.json", lambda d: d["facts"].append(
+        {"id": "E9", "kind": "observed", "source": "Notizen", "text": "Zwei Werkstätten haben gekündigt."}))
+    rescore(three.parent / "mittel")
+    for path in three.glob("matches-*"):
+        path.unlink()
+    capsys.readouterr()
+    assert run(three, "schedule") == 0 and "unverändert" not in capsys.readouterr().out
+    assert len(list(three.glob("matches-*"))) == 2
+
+
+def test_concept_scored_outside_the_list_is_not_reported_unchanged(three, capsys):
+    done(three)
+    make(three.parent, "spaeter", anchor=100)
+    capsys.readouterr()
+    assert run(three, "schedule") == 0
+    out = capsys.readouterr().out
+    assert "Keine Richter nötig" in out and "unverändert" not in out
+
+
+def test_comparison_folder_must_be_named_vergleich(three):
+    other = three.parent / "compare-ab"
+    other.mkdir()
+    (other / "compare.json").write_text(json.dumps({"concepts": ["stark", "mittel"]}), encoding="utf-8")
+    assert run(other, "schedule") == 3 and not list(other.glob("matches-*"))

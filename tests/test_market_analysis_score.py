@@ -136,6 +136,15 @@ def test_ach_drops_non_diagnostic_rows_and_counts_groups_once():
     assert (ach["dropped"], ach["inconsistent"], ach["leader"]) == (["E1"], {"H1": 1, "H2": 2, "H3": 2}, "H1")
 
 
+def test_ach_fact_in_two_groups_counts_once():
+    r = redteam()
+    r["ach"] = [{"evidence": "E5", "H1": "C", "H2": "C", "H3": "I", "group": "a"},
+                {"evidence": "E5", "H1": "C", "H2": "C", "H3": "I", "group": "b"},
+                {"evidence": "E2", "H1": "I", "H2": "C", "H3": "C"}]
+    result, _ = run(r=r)
+    assert (result["ach"]["inconsistent"]["H3"], result["verdict"]) == (1, "VALIDATE-FIRST")
+
+
 @pytest.mark.parametrize("rows,leader", [
     ([], None),
     ([{"evidence": "E1", "H1": "C", "H2": "I", "H3": "C"}], "H3"),  # H3 nicht widerlegt

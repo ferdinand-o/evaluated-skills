@@ -33,14 +33,18 @@ COMMAND = "python scripts/rank_concepts.py"
 LEDGER = "pair-judgements.json"
 
 
+def _age(fact: dict) -> tuple[int, str]:
+    """Die ID-Nummer sagt, was früher da war; die Folge in der Akte ist beliebig."""
+    return int(re.sub(r"\D", "", fact["id"]) or 0), fact["id"]
+
+
 def _evidence(facts: list) -> list[str]:
-    """Beobachtete Fakten mit Stützung, in Aktenfolge: Wer einen früheren wörtlich wiederholt,
-    verlängert oder kürzt, zählt nicht."""
+    """Beobachtete Fakten, auch ungünstige. Wer einen früheren wörtlich wiederholt, verlängert
+    oder kürzt, zählt nicht."""
     kept: list[str] = []
-    for fact in facts:
+    for fact in sorted(facts, key=_age):
         text = f" {ma_dossier.normalized(fact['text'])} "
-        if (fact["kind"] == "observed" and fact.get("supports")
-                and not any(text in other or other in text for other in kept)):
+        if fact["kind"] == "observed" and not any(text in other or other in text for other in kept):
             kept.append(text)
     return sorted(t.strip() for t in kept)
 
@@ -80,11 +84,20 @@ def gate(folder: Path) -> tuple[list[dict], list[dict], list[str]]:
             [c for c in concepts if c["verdict"] in FAILED], findings)
 
 
+def _digest(data) -> str:
+    return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()[:16]
+
+
 def fingerprint(*concepts: dict) -> str:
-    """Nur was Beleg oder Wertung ist: Eine neue Behauptung würfelt nichts neu."""
-    state = [[c["slug"], c["verdict"], c["total"], c["observed"]]
-             for c in sorted(concepts, key=lambda c: c["slug"])]
-    return hashlib.sha256(json.dumps(state, ensure_ascii=False).encode()).hexdigest()[:16]
+    """Kennung eines Paars: nur, was die Richter als Beleg sehen. Punkte, Verdikt oder eine neue
+    Behauptung würfeln nichts neu."""
+    return _digest([[c["slug"], c["observed"]] for c in sorted(concepts, key=lambda c: c["slug"])])
+
+
+def state_of(concepts: list, skipped: list) -> str:
+    """Alles, was ranking.md zeigt; nur dann ist sie „unverändert“."""
+    return _digest([[[c["slug"], c["verdict"], c["total"], c["observed"]]
+                     for c in sorted(concepts, key=lambda c: c["slug"])], skipped])
 
 
 def ring(n: int) -> list[tuple[int, int]]:
@@ -220,7 +233,8 @@ def judgements(folder: Path, tid: str, pairs: dict, rounds: int) -> tuple[dict, 
                 continue
             for entry in given:
                 match = expected[entry["match"]]
-                if entry.get("winner") not in ("A", "B", "tie") or not str(entry.get("reason", "")).strip():
+                reason = entry.get("reason")
+                if entry.get("winner") not in ("A", "B", "tie") or not isinstance(reason, str) or not reason.strip():
                     findings.append(f"{name}: {entry['match']} braucht winner A, B oder tie und eine Begründung")
                     continue
                 winner = None if entry["winner"] == "tie" else slugs[match[entry["winner"]]]
@@ -375,6 +389,8 @@ def _main(argv=None) -> int:
     parser.add_argument("folder", type=Path)
     parser.add_argument("--rounds", type=int, default=1)
     args = parser.parse_args(argv)
+    if not args.folder.resolve().name.startswith("vergleich-"):
+        raise common.InputError("Der Vergleichsordner heißt docs/market-analysis/vergleich-<name>/")
     if not 1 <= args.rounds <= MAX_ROUNDS:
         raise common.InputError(f"--rounds von 1 bis {MAX_ROUNDS}")
     survivors, excluded, findings = gate(args.folder)
@@ -398,7 +414,9 @@ def _main(argv=None) -> int:
     wanted = pairings(survivors)
     open_pairs = {key: pair for key, pair in wanted.items() if key not in ledger}
     blocking = [(name, found) for name, keys, found in unfinished if keys & set(open_pairs)]
-    state = fingerprint(*survivors, *excluded)
+    compared = {c["slug"] for c in survivors + excluded}
+    skipped = left_out(base, compared)
+    state = state_of(survivors + excluded, skipped)
     written = _load(folder / "ranking.json").get("state")
 
     if blocking and (args.command == "aggregate" or any(name != folder.resolve().name for name, _ in blocking)):
@@ -416,6 +434,11 @@ def _main(argv=None) -> int:
             return common.EXIT_PASS
         tid = hashlib.sha256(" ".join(sorted(open_pairs)).encode()).hexdigest()[:10]
         previous = _load(folder / "tournament.json")
+        pending = next((found for name, _, found in unfinished if name == folder.resolve().name), [])
+        if pending and previous.get("tournament") != tid:
+            # Ein neues Turnier überschriebe tournament.json und damit die abgegebenen Urteile.
+            print("Begonnene Urteile zuerst vervollständigen; tournament.json bleibt:", *pending, sep="\n- ")
+            return common.EXIT_FAIL
         started = previous.get("rounds", 0) if previous.get("tournament") == tid else 0
         rounds = max(started, args.rounds)
         if started and rounds > started and _answered(folder, tid):
@@ -428,13 +451,16 @@ def _main(argv=None) -> int:
                 common.write_json(folder / f"matches-{tid}-{number}.json", matches(tid, open_pairs, number),
                                   f"{COMMAND} schedule")
                 print(f"matches-{tid}-{number}.json → judgement-{tid}-{number}.json")
+        broken = [finding for finding in pending if not finding.endswith(" fehlt")]
+        if broken:
+            print("Unbrauchbare Urteile an denselben Richter zurück:", *broken, sep="\n- ")
+            return common.EXIT_FAIL
         return common.EXIT_PASS
 
     if open_pairs:
         print("Für diese Paare gibt es noch keine Urteile; erst schedule und die Richter laufen lassen.")
         return common.EXIT_FAIL
-    compared = {c["slug"] for c in survivors + excluded}
-    ranking = ranking_of(survivors, excluded, {k: ledger[k] for k in wanted}, left_out(base, compared), state)
+    ranking = ranking_of(survivors, excluded, {k: ledger[k] for k in wanted}, skipped, state)
     common.write_json(folder / "ranking.json", ranking, f"{COMMAND} aggregate")
     (folder / "ranking.md").write_text(markdown(ranking), encoding="utf-8")
     print((folder / "ranking.md").read_text(encoding="utf-8"))

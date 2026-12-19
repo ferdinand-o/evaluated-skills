@@ -32,7 +32,7 @@ def read_text(path: Path) -> str:
 def load_json(path: Path) -> dict:
     try:
         data = json.loads(read_text(path))
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise InputError(f"{path.name} ist kein JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise InputError(f"{path.name}: oberste Ebene muss ein Objekt sein")

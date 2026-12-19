@@ -104,7 +104,7 @@ def _vetoes(assessment: dict, facts: dict, economics: dict, mode: ma_modes.Mode,
 
 
 def _ach(assessment: dict, facts: dict, findings: list) -> dict:
-    dropped, groups = [], {}
+    dropped, groups = [], []  # je Gruppe: (Namen und Fakt-IDs, widerlegte Hypothesen)
     for row in _objects(assessment.get("ach", []), "ach"):
         marks = [row.get(h) for h in HYPOTHESES]
         if not isinstance(row.get("evidence"), str) or any(m not in ("C", "I", "N") for m in marks):
@@ -114,9 +114,15 @@ def _ach(assessment: dict, facts: dict, findings: list) -> dict:
         if len(set(marks)) == 1:
             dropped.append(row["evidence"])
             continue
-        against = groups.setdefault(str(row.get("group") or row["evidence"]), set())
-        against.update(h for h, mark in zip(HYPOTHESES, marks) if mark == "I")
-    inconsistent = {h: sum(h in against for against in groups.values()) for h in HYPOTHESES}
+        keys = {row["evidence"], str(row.get("group") or row["evidence"])}
+        against = {h for h, mark in zip(HYPOTHESES, marks) if mark == "I"}
+        # Ein Fakt in zwei Gruppen verbindet sie, sonst zählte er doppelt.
+        for group in [g for g in groups if g[0] & keys]:
+            groups.remove(group)
+            keys |= group[0]
+            against |= group[1]
+        groups.append((keys, against))
+    inconsistent = {h: sum(h in against for _, against in groups) for h in HYPOTHESES}
     leader = None
     if groups:
         # Bei Gleichstand gewinnt die pessimistischere Hypothese.

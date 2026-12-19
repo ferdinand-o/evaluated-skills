@@ -1,9 +1,9 @@
 {
-  "tournament": "9142a523bf",
+  "tournament": "3e263d52a9",
   "judgements": [
     {
       "match": "m1",
-      "winner": "B",
+      "winner": "A",
       "reason": "Mehr zahlende Kunden sind belegt.",
       "evidence": [
         "E2"

@@ -2468,8 +2468,10 @@ Stufe 1 (Modus `general`), Stufe 2 (vier weitere Modi) und Stufe 3 (Konzeptvergl
   gebracht: Wer mehr Fakten hat, zeigt mehr.
 - **Ein Paar gilt als beurteilt, solange seine Belege gleich bleiben.** Wer
   `pair-judgements.json`, ein `tournament.json` oder ein noch nicht eingesammeltes Urteil
-  löscht, würfelt neu; ein
-  umformulierter alter Beleg öffnet das Paar wie in der Einzelprüfung.
+  löscht, würfelt neu; ebenso wer einen alten Fakt umschreibt oder unter neuer ID umformuliert.
+  Jeder neue beobachtete Fakt öffnet die Paare des Konzepts, auch ein belangloser.
+- **Eine Behauptung kann ein `GO` mittragen.** Eine ACH-Zeile darf eine `claim` oder
+  `assumption` zitieren; sie zählt wie ein beobachteter Fakt.
 - **Ein `GO` kann eine kleine Nische sein.** Das Nischen-Plateau sperrt nicht; der Zahlenblock
   sagt, wenn es nicht widerlegt ist. Gesperrt wird nur, wenn gegen strukturelles Scheitern nicht
   mehr spricht als gegen den tragfähigen Fall.

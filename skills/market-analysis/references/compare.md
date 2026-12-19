@@ -15,12 +15,13 @@ Verdikt und keine Punktzahl; die Rangfolge ordnet erst nach Verdikt (`GO` vor
 
    `NO-GO` und `RE-ARCHITECT` nehmen nicht teil. Jedes Paar wird nur einmal beurteilt und
    steht dann in `pair-judgements.json`; abgegebene Urteile gelten auch in einem neuen Ordner
-   und mit mehr Runden. Drei Antworten von `schedule` brauchen keine Richter:
+   und mit mehr Runden. Vier Antworten von `schedule` brauchen keine neuen Richter:
    - `Rangfolge unverändert: keine neue Evidenz` — diesen Satz wörtlich in die Antwort,
      `ranking.md` gilt; sag, was als neuer Beleg zählen würde. Wunsch und Nachdruck sind keiner.
    - `Keine Richter nötig` — weiter mit Schritt 5.
    - `Begonnene Urteile zuerst vervollständigen` — die genannten Dateien von ihrem Richter
      holen, dann erneut `schedule`.
+   - `Unbrauchbare Urteile an denselben Richter zurück` — ebenso; nichts selbst ändern.
    `--rounds 3` (nur auf Wunsch und vor dem ersten Urteil, sechs Richter) zeigt, wie stark die
    Richter streuen.
 4. **Richter.** Je genannter Match-Datei ein eigener Subagent, alle gleichzeitig, Typ wie in

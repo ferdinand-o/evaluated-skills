@@ -123,7 +123,8 @@ skills/market-analysis/
 - **G-KO-4 setzt das Skript selbst**, wenn der Bear-Case keinen positiven Monatsbeitrag hat —
   auch bei einer Datenlücke, sobald Nutzen und Betriebskosten bekannt sind.
 - **ACH:** jede Zeile nennt eine Fakt-ID; gleiche Marke für alle drei Hypothesen fällt weg;
-  Zeilen derselben Gruppe zählen einmal, ein Gegenbeleg in der Gruppe zählt; es führt die
+  Zeilen derselben Gruppe zählen einmal, ein Gegenbeleg in der Gruppe zählt, und ein Fakt in zwei
+  Gruppen verbindet sie; es führt die
   Hypothese mit den wenigsten Gegenbelegen, bei Gleichstand die pessimistischere; ohne
   diagnostische Zeile `unentschieden`. Ein führendes Nischen-Plateau (H2) sperrt `GO` nicht; der
   Zahlenblock sagt dann, dass es nicht widerlegt ist.
@@ -262,7 +263,9 @@ Richter schreiben `judgement-<id>-<n>.json`. Neben den Konzeptordnern liegt
 - **`schedule`:** Legt nur für Paare Matches an, die noch nicht im Buch stehen. Jedes Paar in
   beiden Reihenfolgen, die in verschiedenen Dateien liegen: Ein Richter sieht jedes Paar nur
   einmal. Zuvor sammelt das Skript die abgegebenen Urteile aller `vergleich-*`-Ordner ins Buch;
-  halbfertige Turniere über dieselben Paare sind ein Befund. Eine Match-Datei nennt Konzepte `K1`, `K2`, … und enthält je Konzept Gegenstand und
+  halbfertige Turniere über dieselben Paare sind ein Befund,
+  und im eigenen Ordner ersetzt kein neues Turnier ein halbfertiges. Der Ordner heißt
+  `vergleich-<name>`, sonst sähe das Sammeln ihn nicht. Eine Match-Datei nennt Konzepte `K1`, `K2`, … und enthält je Konzept Gegenstand und
   Fakten (`id` als `K1:E1`, `kind`, `source`, `text`), keine Wertung und keinen Ordnernamen.
   `--rounds` (1 bis 5, Vorgabe 1) heißt zwei Richter je Runde.
 - **Richter:** je Match-Datei ein frischer Subagent; sein Auftrag nennt nur Match- und
@@ -275,9 +278,10 @@ Richter schreiben `judgement-<id>-<n>.json`. Neben den Konzeptordnern liegt
   Turniers oder passt es nicht, wird nichts geschrieben; Dateien früherer Turniere zählen nicht.
   `ranking.json`: `ranking` (`rank`, `slug`, `verdict`, `total`, `theta`, `interval`),
   `excluded`, `left_out`, `escalate`, `notes`.
-- **Kein Neuwürfeln:** Die Kennung eines Paars entsteht aus beiden Konzeptnamen, Verdikten,
-  Punkten und beobachteten Fakten mit `supports` (wer einen früheren wörtlich wiederholt,
-  verlängert oder kürzt, zählt nicht). Ein
+- **Kein Neuwürfeln:** Die Kennung eines Paars entsteht aus beiden Konzeptnamen und ihren
+  beobachteten Fakten, auch ungünstigen — aus dem, was die Richter als Beleg sehen. Verdikt,
+  Punkte und `supports` gehen nicht ein: Ein gesenkter Anker ist kein neuer Beleg. Wer einen
+  Fakt mit kleinerer ID-Nummer wörtlich wiederholt, verlängert oder kürzt, zählt nicht. Ein
   beurteiltes Paar wird nicht erneut beurteilt, in keinem Ordner und mit keiner Rundenzahl;
   `schedule` meldet `Rangfolge unverändert: keine neue Evidenz`, wenn die Rangfolge im Ordner
   zum Stand passt, sonst `Keine Richter nötig`. Nach dem ersten Urteil steht die Rundenzahl.
@@ -288,7 +292,7 @@ Richter schreiben `judgement-<id>-<n>.json`. Neben den Konzeptordnern liegt
 - **Ausgewiesen** werden: beim Tausch gekippte Urteile, Siege gegen höhere Punktzahl, die
   Runden je Paar, gemischte Modi und geprüfte, aber nicht verglichene Konzepte.
 - **Grenze:** Wer `pair-judgements.json`, ein `tournament.json` oder ein noch nicht
-  eingesammeltes Urteil löscht, würfelt neu; Konzeptkarten sind nicht auf gleiche Länge gebracht.
+  eingesammeltes Urteil löscht oder einen Fakt in der Akte umschreibt, würfelt neu; Konzeptkarten sind nicht auf gleiche Länge gebracht.
 
 ### Evals
 
