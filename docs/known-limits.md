@@ -2470,9 +2470,9 @@ Stufe 1 (Modus `general`), Stufe 2 (vier weitere Modi) und Stufe 3 (Konzeptvergl
   `pair-judgements.json`, ein `tournament.json` oder ein noch nicht eingesammeltes Urteil
   löscht, würfelt neu; ein
   umformulierter alter Beleg öffnet das Paar wie in der Einzelprüfung.
-- **Ein `GO` verlangt einen Beleg gegen das Nischen-Plateau.** Bei Gleichstand führt in der ACH
-  die pessimistischere Hypothese. Zahlende Kunden allein passen auch zu einer kleinen Nische.
-  In den Evals hat deshalb **kein Fall je ein `GO` erreicht**, auch keiner mit allen Ankern ab 75.
+- **Ein `GO` kann eine kleine Nische sein.** Das Nischen-Plateau sperrt nicht; der Zahlenblock
+  sagt, wenn es nicht widerlegt ist. Gesperrt wird nur, wenn gegen strukturelles Scheitern nicht
+  mehr spricht als gegen den tragfähigen Fall.
 - **Über Verdikte hinweg wird nicht verglichen.** Ein knappes `GO` steht vor jedem
   `VALIDATE-FIRST`.
 - **Die Gates sind eigene Schwellen.** 60 % Marge, 24 Monate Payback, LTV:CAC 2, IER 3 stammen

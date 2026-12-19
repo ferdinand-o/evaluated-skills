@@ -378,8 +378,9 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
         weak = [k for k, d in dimensions.items() if d["anchor"] < 50]
         if weak:
             caps.append(f"Dimension unter 50: {', '.join(weak)}")
-        if ach["leader"] != "H1":
-            caps.append("ACH führt nicht H1")
+        # Das Nischen-Plateau (H2) sperrt nicht: Ihm widerspricht am Anfang fast nie ein Beleg.
+        if ach["inconsistent"]["H3"] <= ach["inconsistent"]["H1"]:
+            caps.append("ACH: gegen strukturelles Scheitern spricht nicht mehr als gegen den tragfähigen Fall")
         if economics["status"] != "ok":
             caps.append("Ökonomie mit Datenlücke")
         else:
@@ -482,6 +483,8 @@ def block(result: dict, economics: dict) -> str:
     lines += [f"- {h} {name}: {ach['inconsistent'][h]} Gegenbelege" for h, name in HYPOTHESES.items()]
     lines.append(f"Es führt: {ach['leader'] or 'unentschieden'}. Nicht diagnostisch und gestrichen: "
                  f"{', '.join(ach['dropped']) or 'keine'}.")
+    if result["verdict"] == "GO" and ach["leader"] == "H2":
+        lines.append("Das Nischen- oder Hobby-Plateau ist nicht widerlegt.")
     lines += ["", "## Abbruchkriterien", ""]
     lines += [f"- {_cell(k['metric'])}: {_cell(k['threshold'])} bis {k['by']} → {_cell(k['action'])}"
               + (f" (Pre-Mortem {k['cause']})" if k["cause"] else "")

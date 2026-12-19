@@ -138,13 +138,26 @@ def test_ach_drops_non_diagnostic_rows_and_counts_groups_once():
 
 @pytest.mark.parametrize("rows,leader", [
     ([], None),
-    ([{"evidence": "E1", "H1": "C", "H2": "I", "H3": "C"}], "H3"),  # Gleichstand: pessimistischer
+    ([{"evidence": "E1", "H1": "C", "H2": "I", "H3": "C"}], "H3"),  # H3 nicht widerlegt
+    ([{"evidence": "E1", "H1": "I", "H2": "C", "H3": "C"}], "H3"),  # spricht gegen H1
 ])
-def test_ach_without_clear_h1_caps_go(rows, leader):
+def test_ach_without_evidence_against_failure_caps_go(rows, leader):
     r = redteam()
     r["ach"] = rows
     result, _ = run(r=r)
     assert (result["ach"]["leader"], result["verdict"]) == (leader, "VALIDATE-FIRST")
+
+
+@pytest.mark.parametrize("against_viable", [[], ["E2"]])  # H2 führt allein oder mit Abstand
+def test_niche_plateau_is_named_but_does_not_block_go(against_viable):
+    r = redteam()
+    r["ach"] = [{"evidence": "E5", "H1": "C", "H2": "C", "H3": "I"},
+                {"evidence": "E1", "H1": "C", "H2": "C", "H3": "I"}]
+    r["ach"] += [{"evidence": e, "H1": "I", "H2": "C", "H3": "C"} for e in against_viable]
+    result, findings = run(r=r)
+    assert findings == [] and (result["ach"]["leader"], result["verdict"]) == ("H2", "GO")
+    economics = score.economics_for(econ_params(), {f["id"]: f for f in dossier()["facts"]})
+    assert "Plateau ist nicht widerlegt" in score.block(result, economics)
 
 
 @pytest.mark.parametrize("change", [

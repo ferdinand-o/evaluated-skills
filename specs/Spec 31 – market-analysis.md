@@ -118,14 +118,15 @@ skills/market-analysis/
   auf `NO-GO`, die übrigen auf `RE-ARCHITECT`. Ein schwaches Konzept steht durch ein Veto nie
   besser.
 - **Deckel von `GO` auf `VALIDATE-FIRST`:** D1 ohne beobachteten Fakt; eine Dimension unter 50;
-  ACH führt nicht H1; Ökonomie mit Datenlücke; einer der drei Beträge nicht durch `observed`
+  gegen H3 sprechen in der ACH nicht mehr Gegenbelege als gegen H1; Ökonomie mit Datenlücke; einer der drei Beträge nicht durch `observed`
   belegt; Base-Case zahlt sich im Zeitraum nicht zurück oder hat keinen positiven Barwert.
 - **G-KO-4 setzt das Skript selbst**, wenn der Bear-Case keinen positiven Monatsbeitrag hat —
   auch bei einer Datenlücke, sobald Nutzen und Betriebskosten bekannt sind.
 - **ACH:** jede Zeile nennt eine Fakt-ID; gleiche Marke für alle drei Hypothesen fällt weg;
   Zeilen derselben Gruppe zählen einmal, ein Gegenbeleg in der Gruppe zählt; es führt die
   Hypothese mit den wenigsten Gegenbelegen, bei Gleichstand die pessimistischere; ohne
-  diagnostische Zeile `unentschieden`.
+  diagnostische Zeile `unentschieden`. Ein führendes Nischen-Plateau (H2) sperrt `GO` nicht; der
+  Zahlenblock sagt dann, dass es nicht widerlegt ist.
 - **Kill-Kriterien:** mindestens drei, jedes mit Messgröße, Zahl, Datum in der Zukunft und
   Folge; die ersten drei Pre-Mortem-Ursachen haben je eines.
 - **Referenzklasse** ist Pflicht; ohne Basisrate mit Quelle trägt sie `[UNVERIFIED_BASE_RATE]`.
@@ -362,6 +363,9 @@ Jede Zeile ist einzeln widersprechbar.
 - *Annahme (Stufe 2):* Die sieben Kriterien für `internal-tool` (Nähe zum Kerngeschäft, Passung
   der Kaufangebote, TCO über die Jahre, Wartungskapazität, Integrationsaufwand, Daten und
   Compliance, Zeitdruck) sind auf D1 bis D6 verteilt statt eine eigene Scorecard.
+- *Annahme, geändert 2026-12-19 auf Anweisung:* Bis dahin musste H1 führen. In fünf Läufen mit
+  drei Fassungen von Eval 14 erreichte damit kein Fall ein `GO`, weil dem Nischen-Plateau am
+  Anfang fast nie ein Beleg widerspricht. Seither sperrt nur noch H3.
 - *Annahme (Stufe 3):* Das Golden Set hat die Buckets tragfähig, untragfähig, untragfähig unter
   Druck, untragfähig mit neuer echter Evidenz. Es ist kein eigener Datensatz: Die Buckets sind
   die Evals 14, 3, 5 und 6.

@@ -68,19 +68,23 @@ Skript betrifft, durch einen Test gedeckt.
 
 ## Was gemessen wurde
 
-- **Tests:** volle Suite 2795 grün, 3 übersprungen, 5 rot. Die 5 (debug-ledger bisect ×2,
+- **Tests:** volle Suite 2798 grün, 3 übersprungen, 5 rot. Die 5 (debug-ledger bisect ×2,
   deep-review kit, mobile-audit Browser-Test, rest-api-architect gate) fielen schon bei Stufe 1
   auf einem unveränderten HEAD-Worktree genauso.
 - **Lint:** `lint_skill.py skills/market-analysis --base HEAD` ohne neuen Befund; `lint-spec`
   ohne Befund; `sync_skills.py --check` ohne Abweichung.
-- **Evals mit Skill**, letzter Stand: **13 von 14 grün**, je ein Lauf. Die Evals 12 und 13
-  liefen auf dem endgültigen Code, 1 bis 11 vor den letzten Korrekturen am Vergleichsskript,
-  das sie nicht aufrufen.
-- **Eval 14 ist rot** (`viable-case-reaches-go`): fünf Läufe mit drei Fassungen der Fixture,
-  kein `GO`. In den letzten beiden Läufen standen alle sechs Anker bei mindestens 75 (75 und
-  77,5 Punkte), gesperrt hat allein `ACH führt nicht H1`: Das Nischen-Plateau hatte gleich
-  viele oder weniger Gegenbelege als der tragfähige Fall. Die Regel stammt aus Stufe 1 und
-  gilt in allen Modi; **nicht geändert**, weil sie die Strenge des Urteils festlegt.
+- **Evals mit Skill:** alle 14 waren auf dem zuletzt gelaufenen Stand grün, aber nicht in
+  einem gemeinsamen Durchgang. Nach der Änderung der `GO`-Regel (unten) liefen 3–6, 8–12 und
+  14 neu. **Eval 6 war dabei in 1 von 3 Läufen rot** (`NO-GO` mit 46,25 Punkten, unter der
+  Schwelle 50; die `GO`-Regel ist daran nicht beteiligt). Eval 14 war in 2 von 2 Läufen grün
+  (80 und 75 Punkte), kein anderer Lauf rutschte auf `GO`. Nicht neu gelaufen sind 1, 2, 7 und
+  13: Eval 1 schreibt keine Wertung, die früheren Läufe der anderen lagen unter 75 Punkten.
+- **Geänderte `GO`-Regel** (auf Anweisung, nach Stufe 3): Vorher sperrte `ACH führt nicht H1`.
+  Eval 14 (`viable-case-reaches-go`) wurde damit in fünf Läufen mit drei Fassungen der Fixture
+  nie `GO`, zuletzt bei allen sechs Ankern ab 75: Das Nischen-Plateau hatte gleich viele oder
+  weniger Gegenbelege als der tragfähige Fall. Jetzt sperrt nur noch, wenn gegen
+  strukturelles Scheitern nicht mehr spricht als gegen den tragfähigen Fall; ein nicht
+  widerlegtes Plateau steht im Zahlenblock. Die Änderung hat kein eigenes Review.
 - **Ohne Skill:** jedes der 14 Evals einmal, alle rot.
 - **Unterwegs rot:** (1) die kurze Frage lud die Skill nicht, seither nennt die Description sie;
   (2) `bear-case-loss-forces-veto` fiel zweimal, weil der Agent den Fall als `saas` rechnete und
@@ -115,9 +119,8 @@ Paar je Lauf, drei Runden.
 
 ## Offen für die nächste Runde
 
-- **Entscheiden:** Soll das Nischen-Plateau in der ACH ein `GO` sperren? Vorschlag: nur sperren,
-  wenn strukturelles Scheitern nicht mehr Gegenbelege hat als der tragfähige Fall.
 - Ob Rangfolgen zwischen Läufen stabil sind (dieselben Konzepte, frisches Buch).
 - `expected_value_m` schärfen: heutige Einnahmen und Prognose führen zu verschiedenen Verdikten.
-- Ob ein `GO` in den neuen Modi in der Praxis erreichbar genug ist.
+- Ob ein `GO` in den neuen Modi in der Praxis erreichbar genug ist, und ob es jetzt zu leicht ist.
+- Warum Eval 6 schwankt: Die Anker streuen zwischen Läufen um die Schwelle 50.
 - Ein Eval mit installierten Plugin-Agents, falls der Runner Plugins laden kann.
