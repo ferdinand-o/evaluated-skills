@@ -26,11 +26,14 @@ die Handlungen verstärken.
 
 | ID | Auslöser | hängt an |
 | --- | --- | --- |
-| G-KO-1 | Der Engpass ist unbelegt oder erfunden | D1 |
+| G-KO-1 | Der Engpass ist erfunden oder durch Belege widerlegt | D1 |
 | G-KO-2 | Strategisch inkohärent | D2 |
 | G-KO-3 | Kein Vertriebsweg | D3 |
 | G-KO-4 | Einheitsökonomie nicht tragfähig | D4 |
 | G-KO-5 | Nicht umkehrbarer Rechts-, Compliance- oder Reputationsschaden | D5 |
+
+G-KO-1 verlangt, dass der Engpass fiktiv ist oder die Belege gegen ihn sprechen. „Noch
+unbelegt“ ist nicht „widerlegt“: Fehlende Belege allein senken den Anker, sie lösen kein Veto aus.
 
 G-KO-4 setzt das Skript, wenn im Base-Case die Bruttomarge unter 60 %, der CAC-Payback über
 24 Monate oder LTV:CAC unter 2 liegt. Diese Schwellen sind Regeln der Skill, keine Marktwerte.

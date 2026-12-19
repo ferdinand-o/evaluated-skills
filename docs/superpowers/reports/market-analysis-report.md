@@ -110,7 +110,9 @@ Skript betrifft, durch einen Test gedeckt.
 
 **Die Live-Recherche** — kein Eval. Ein Probelauf über zehn Konzepte mit dem
 `general-purpose`-Rückfall zeigte Suchanfragen nahe am Wortlaut der Akte und ungeprüfte
-Vergleichstitel. Die daraufhin ergänzten Regeln sind in keinem Lauf erprobt.
+Vergleichstitel. Ein zweiter Lauf über sechs Konzepte mit den ergänzten Regeln zeigte weiter solche
+Suchanfragen und Lesezugriffe des Rückfalls auf Ausgangsdateien. Die Weitergabe der
+Agent-Datei an den Rückfall und die Klarstellung zu G-KO-1 in `saas` sind nicht erprobt.
 
 **Die Güte des Urteils** — weder κ gegen zwei Experten auf 50 Fällen noch H und V aus dem
 Konzeptpapier. Die Evals zeigen, dass die Regeln greifen, nicht dass das Verdikt stimmt.

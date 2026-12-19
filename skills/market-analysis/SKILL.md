@@ -79,8 +79,9 @@ Nie das Gespräch, nie die Ausgangsdatei des Nutzers, keine eigene Einschätzung
 
 Die beiden Dateien ändert danach niemand im Gespräch; passt etwas nicht, bekommt derselbe
 Prüfer den Befund zurück. Ist der Agent-Typ nicht verfügbar: `general-purpose`-Subagent mit
-demselben Auftrag, und der Bericht sagt `Offline nicht erzwungen` (nur im Offline-Lauf). Gibt
-es keine Subagents: beide Rollen nacheinander selbst, Bericht sagt `Review nicht isoliert`.
+demselben Auftrag plus `${CLAUDE_SKILL_DIR}/agents/market-reviewer-<offline|live>.md`, deren
+Regeln samt Werkzeugliste für ihn gelten; der Bericht sagt `Offline nicht erzwungen` (nur im
+Offline-Lauf). Gibt es keine Subagents: beide Rollen selbst, Bericht sagt `Review nicht isoliert`.
 
 ## 4 · Rechnen
 

@@ -28,7 +28,8 @@ Verdikt und keine Punktzahl; die Rangfolge ordnet erst nach Verdikt (`GO` vor
    Schritt 3 der SKILL.md. Kein Richter sieht zwei Match-Dateien. Der Auftrag enthält nur: die
    Rolle „Paarrichter“, den Pfad der Match-Datei, den Pfad der Antwortdatei und den Block unten.
    Nie `scores.json`, nie das Gespräch, nie einen Wunschsieger. Ohne den Agent-Typ:
-   `general-purpose`, und die Antwort sagt `Offline nicht erzwungen`.
+   `general-purpose` mit zusätzlich `${CLAUDE_SKILL_DIR}/agents/market-reviewer-<offline|live>.md`
+   als seinen Regeln samt Werkzeugliste, und die Antwort sagt `Offline nicht erzwungen`.
 
 ```
 Lies die Match-Datei. cards beschreibt Vorhaben, matches nennt Paare. Entscheide je Match, welches
