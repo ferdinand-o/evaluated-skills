@@ -1,0 +1,10 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/validate_market_report.py report"
+  },
+  "status": "pass",
+  "findings": [],
+  "warnings": []
+}

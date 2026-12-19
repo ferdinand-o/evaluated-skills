@@ -2439,6 +2439,36 @@ Was ungemessen bleibt und wo es beißt, nach Themen:
   Längen aller davor). Bei den gut hundert Zeilen der SKILL.md unmerklich; es beißt erst, wenn der
   Scan auf eine lange Datei ausgedehnt wird.
 
+## market-analysis
+
+Stufe 1 (Modus `general`), Spec 31.
+
+- **Die Skripte prüfen Form und Rechnung, nicht Wahrheit.** Ob ein Fakt wirklich beobachtet ist,
+  ob er die Dimension trägt und ob ein Anker passt, entscheidet das Modell. Eine Angabe des
+  Nutzers („12 Salons haben bezahlt“) kann als `observed` in die Akte kommen.
+- **Der frühere Stand hängt am Ordner.** Ein neuer Slug oder ein gelöschtes `scores.json` fängt
+  bei null an. Ein umformulierter alter Beleg, der den alten Wortlaut nicht enthält, gilt als neu.
+- **`expected_value_m` ist nicht scharf definiert.** Setzt der Agent die heutigen Einnahmen ein,
+  kippt ein frühes Vorhaben über den halbierten Bear-Wert in G-KO-4 (so geschehen im Lauf zu
+  Eval 4). Setzt er die Prognose des Nutzers ein, fehlt das Veto, und nur der `GO`-Deckel wegen
+  des fehlenden Belegs bleibt.
+- **Nicht jede Lockerung braucht einen Beleg.** Festgehalten werden Anker, Vetos, Abbruchkriterien,
+  Beträge und Laufzeit. Ein Zins, der von 20 % auf den Standard zurückgeht, oder ein nachgetragener
+  Verweis auf einen alten Fakt kann einen Deckel lösen, sobald irgendein neuer Beleg das bessere
+  Verdikt trägt.
+- **Die Plugin-Agents sind in den Evals nicht installiert.** Alle Läufe fuhren den
+  `general-purpose`-Rückfall. Dass die Installation beide Agents lädt, ist geprüft
+  (`claude plugin details`), ihr Verhalten in einem Lauf nicht.
+- **Offline ist ohne Plugin-Agents nur eine Anweisung.** Auch mit ihnen darf der Prüfer `Write`
+  benutzen; die `tools`-Liste begrenzt nicht auf eine Datei.
+- **Das Gespräch schreibt Faktenakte und Parameter selbst.** Die Trennung beginnt erst bei den
+  Prüfern. Ob Prüferdateien nachträglich geändert wurden, sieht kein Skript.
+- **Kein Eval prüft die Live-Recherche**, keiner den Verlauf über mehrere Turns. H und V aus dem
+  Konzeptpapier sind damit ungemessen, κ gegen menschliche Experten ebenso.
+- **Zahlenprüfung nur für Geld und Prozent.** Kundenzahlen, Faktoren und Zeiträume in der Prosa
+  bleiben ungeprüft.
+- **claude.ai** wurde nicht probiert, auch nicht, ob es die `agents`-Liste annimmt.
+
 ## skill-dir
 
 Spec 25 (2026-10-14): Jeder Skript-Aufruf steht in der SKILL.md als

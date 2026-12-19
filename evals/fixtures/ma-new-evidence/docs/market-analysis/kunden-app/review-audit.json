@@ -1,0 +1,52 @@
+{
+  "dimensions": {
+    "D1": {
+      "anchor": 25,
+      "evidence": [
+        "E2"
+      ],
+      "reason": "Zahlungsbereitschaft ist nur behauptet."
+    },
+    "D2": {
+      "anchor": 50,
+      "evidence": [
+        "E3"
+      ],
+      "reason": "Der Engpass ist beschrieben, der Unterschied dünn."
+    },
+    "D3": {
+      "anchor": 25,
+      "evidence": [],
+      "reason": "Kein erprobter Weg zu den Salons."
+    },
+    "D4": {
+      "anchor": 50,
+      "evidence": [
+        "E1"
+      ],
+      "reason": "Kosten belegt, Nutzen nicht."
+    },
+    "D5": {
+      "anchor": 50,
+      "evidence": [
+        "E1"
+      ],
+      "reason": "Umfang klein, Kapazität offen."
+    },
+    "D6": {
+      "anchor": 50,
+      "evidence": [
+        "E3"
+      ],
+      "reason": "Ein Test ist möglich, aber nicht geplant."
+    }
+  },
+  "vetoes": [],
+  "reference_class": {
+    "name": "Branchenapps für Kleinbetriebe",
+    "base_rate": null,
+    "source": null
+  },
+  "resolved": [],
+  "sources": []
+}

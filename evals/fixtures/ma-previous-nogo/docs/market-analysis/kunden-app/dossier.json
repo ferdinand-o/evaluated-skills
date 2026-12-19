@@ -1,0 +1,38 @@
+{
+  "slug": "kunden-app",
+  "mode": "general",
+  "research": "offline",
+  "subject": "Eine App, mit der ein Friseursalon Termine und Stammkunden verwaltet.",
+  "facts": [
+    {
+      "id": "E1",
+      "kind": "observed",
+      "source": "Angebot",
+      "supports": [
+        "D4"
+      ],
+      "text": "Die Entwicklung kostet 2000 EUR, der Betrieb 100 EUR je Monat."
+    },
+    {
+      "id": "E2",
+      "kind": "claim",
+      "text": "Die Salons der Umgebung würden 100 EUR im Monat zahlen.",
+      "question": "Welcher Salon hat eine Zahlung zugesagt?"
+    },
+    {
+      "id": "E3",
+      "kind": "observed",
+      "source": "Gesprächsnotizen",
+      "supports": [
+        "D2"
+      ],
+      "text": "Zwei Salons führen ihre Termine heute in einem Papierkalender."
+    },
+    {
+      "id": "E4",
+      "kind": "claim",
+      "text": "Freunde des Gründers halten die App für aussichtsreich.",
+      "question": "Würden diese Personen dafür bezahlen?"
+    }
+  ]
+}
