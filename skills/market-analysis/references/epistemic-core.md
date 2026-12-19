@@ -38,7 +38,8 @@ Wahrscheinlichkeiten.
 ## Kill-Kriterien
 
 Zustand und Datum: Messgröße, Zahl, Datum (`JJJJ-MM-TT`), Folge. Die ersten drei Ursachen aus
-dem Pre-Mortem bekommen je eines (`cause`: 1, 2, 3). Die Messgröße muss der Nutzer selbst
+dem Pre-Mortem bekommen je eines (`cause`: 1, 2, 3). Verlangt die Modus-Referenz mehr als drei
+Kriterien, stehen so viele da; die weiteren tragen kein `cause`. Die Messgröße muss der Nutzer selbst
 beobachten können. „Zu wenig Interesse“ ist kein Kriterium, „weniger als 5 zahlende Kunden am
 2027-03-01 → abbrechen“ ist eines.
 

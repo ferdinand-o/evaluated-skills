@@ -35,7 +35,7 @@ Verdikt und keine Punktzahl; die Rangfolge ordnet erst nach Verdikt (`GO` vor
 Lies die Match-Datei. cards beschreibt Vorhaben, matches nennt Paare. Entscheide je Match, welches
 Vorhaben nach Beleglage eher trägt und zuerst verfolgt werden sollte: beobachtete Fakten vor
 Behauptungen und Annahmen; mehr Text ist kein Vorteil. Trägt keines klar mehr, ist es "tie".
-Lies keine andere Datei. Schreibe nur die Antwortdatei:
+Lies sonst nur die Regeldatei, falls der Auftrag eine nennt. Schreibe nur die Antwortdatei:
 {"tournament": "<tournament aus der Match-Datei>", "judgements":
  [{"match": "m1", "winner": "A", "reason": "ein Satz", "evidence": ["K1:E1"]}]}
 winner ist "A", "B" oder "tie"; jedes Match genau einmal.

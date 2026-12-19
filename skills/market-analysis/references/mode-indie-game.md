@@ -57,7 +57,7 @@ I-KO-3 setzt das Skript. I-KO-5 führt zu `NO-GO`, die übrigen zu `RE-ARCHITECT
 
 ## Abbruchkriterien
 
-Fünf Prüfpunkte, je mit eigener Zahl und eigenem Datum: Prototyp und Clip, Store-Seite und
+Fünf Kriterien in `review-redteam.json`, je eines mit eigener Zahl und eigenem Datum für: Prototyp und Clip, Store-Seite und
 Wishlist-Tempo, Demo, Next Fest, Launch-Woche. Die Zahlen wählt das Vorhaben; es gibt keine
 belegte Untergrenze.
 

@@ -2474,6 +2474,8 @@ Stufe 1 (Modus `general`), Stufe 2 (vier weitere Modi) und Stufe 3 (Konzeptvergl
   die Regeln zum Dateizugriff: Der `general-purpose`-Rückfall bekommt die Agent-Datei als
   Auftrag, hat aber weiter alle Werkzeuge. In einem Lauf ohne diese Datei las er
   Ausgangsdateien und eine frühere Wertung.
+- **Die fünf Abbruchkriterien in `indie-game` sind Anweisung.** Das Skript verlangt in jedem
+  Modus nur drei. Eine Prüfung auf fünf ließe ältere Berichte mit dreien durchfallen.
 - **`titles` füllt das Modell selbst.** Wer dort einen Satz einträgt und ihn in Anführungszeichen
   setzt, umgeht die Prüfung auf Ich-Form und Werbewörter.
   Jeder neue beobachtete Fakt öffnet die Paare des Konzepts, auch ein belangloser.

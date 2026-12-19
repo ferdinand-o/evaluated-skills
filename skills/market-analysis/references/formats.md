@@ -53,6 +53,9 @@ Satz, keine Zahl, die nicht in der Akte steht. `resolved` nur, wenn ein frühere
  "vetoes": [], "sources": []}
 ```
 
+Drei `kill_criteria` sind das Minimum. Nennt die Modus-Referenz mehr (`indie-game`: fünf), gilt
+deren Zahl; ab dem vierten ohne `cause`.
+
 `sources` nur live: `{"url": "…", "opened": true, "date": "2026-12-19", "kind": "primary",
 "stance": "against"}`.
 
