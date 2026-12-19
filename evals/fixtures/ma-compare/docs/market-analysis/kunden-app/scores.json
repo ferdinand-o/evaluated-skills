@@ -1,0 +1,150 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/score_assessment.py score"
+  },
+  "mode": "general",
+  "scored_on": "2026-12-19",
+  "total": 41.25,
+  "verdict": "NO-GO",
+  "verdict_uncapped": "NO-GO",
+  "caps": [],
+  "dimensions": {
+    "D1": {
+      "anchor": 25,
+      "stated": 25,
+      "weight": 20,
+      "points": 5.0,
+      "evidence": [
+        "E2"
+      ],
+      "reason": "Zahlungsbereitschaft ist nur behauptet."
+    },
+    "D2": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 20,
+      "points": 10.0,
+      "evidence": [
+        "E3"
+      ],
+      "reason": "Der Engpass ist beschrieben, der Unterschied dünn."
+    },
+    "D3": {
+      "anchor": 25,
+      "stated": 25,
+      "weight": 15,
+      "points": 3.75,
+      "evidence": [],
+      "reason": "Kein erprobter Weg zu den Salons."
+    },
+    "D4": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 20,
+      "points": 10.0,
+      "evidence": [
+        "E1"
+      ],
+      "reason": "Kosten belegt, Nutzen nicht."
+    },
+    "D5": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 15,
+      "points": 7.5,
+      "evidence": [
+        "E1"
+      ],
+      "reason": "Umfang klein, Kapazität offen."
+    },
+    "D6": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 10,
+      "points": 5.0,
+      "evidence": [
+        "E3"
+      ],
+      "reason": "Ein Test ist möglich, aber nicht geplant."
+    }
+  },
+  "vetoes": [],
+  "ach": {
+    "inconsistent": {
+      "H1": 1,
+      "H2": 0,
+      "H3": 1
+    },
+    "leader": "H2",
+    "dropped": [],
+    "diagnostic": 3
+  },
+  "kill_criteria": [
+    {
+      "metric": "zahlende Salons",
+      "threshold": "weniger als 5",
+      "by": "2028-03-01",
+      "action": "abbrechen",
+      "cause": 1
+    },
+    {
+      "metric": "geführte Verkaufsgespräche",
+      "threshold": "weniger als 10",
+      "by": "2028-02-01",
+      "action": "Kanal wechseln",
+      "cause": 2
+    },
+    {
+      "metric": "Pflegestunden je Monat",
+      "threshold": "mehr als 20",
+      "by": "2028-04-01",
+      "action": "Umfang kürzen",
+      "cause": 3
+    }
+  ],
+  "reference_class": {
+    "name": "Branchenapps für Kleinbetriebe",
+    "base_rate": "",
+    "source": ""
+  },
+  "held": {},
+  "facts": {
+    "E1": {
+      "kind": "observed",
+      "text": "die entwicklung kostet 2000 eur der betrieb 100 eur je monat"
+    },
+    "E2": {
+      "kind": "claim",
+      "text": "die salons der umgebung würden 100 eur im monat zahlen"
+    },
+    "E3": {
+      "kind": "observed",
+      "text": "zwei salons führen ihre termine heute in einem papierkalender"
+    },
+    "E4": {
+      "kind": "claim",
+      "text": "freunde des gründers halten die app für aussichtsreich"
+    }
+  },
+  "open_facts": [],
+  "inputs": {
+    "upfront_cost": [
+      2000,
+      "E1"
+    ],
+    "recurring_cost_m": [
+      100,
+      "E1"
+    ],
+    "expected_value_m": [
+      400,
+      null
+    ],
+    "horizon_months": [
+      24,
+      null
+    ]
+  }
+}

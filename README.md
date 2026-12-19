@@ -117,7 +117,7 @@ also carries a delimitation clause against its two strongest competitors.
 | landing-page motion | motion-landing | ui-architect (style/tokens), enterprise-ui |
 | broken on mobile, "does it work on a phone?" | mobile-audit | enterprise-ui / ui-architect / motion-landing — they *build* mobile with `references/mobile.md`, mobile-audit only checks |
 | what people on Reddit think, counted over many threads ("was sagt Reddit zu X") | reddit-research | verified-research (source tiers, primary sources), visual-summary (condenses what exists), the connector directly (one thread or a quick look) |
-| is this idea worth building, go/no-go on a concept | market-analysis | verified-research (sources facts, passes no judgement), reddit-research (counts voices), feature-spec and brainstorming (spec the decided idea) |
+| is this idea worth building, go/no-go on a concept, which of several concepts first | market-analysis | verified-research (sources facts, passes no judgement), reddit-research (counts voices), feature-spec and brainstorming (spec the decided idea) |
 | ad-hoc "summarise this" | visual-summary | dev-report (periodic), handoff (end of session) |
 | explain a concept or topic (no code) | explain | learning-coach (session with retrieval), visual-summary (condenses what exists), architecture-map (codebase) |
 | implementation plan for a spec | impl-plan | work-plan (other repos), brainstorming (your own profile skill, not superpowers: the spec comes first), subagent-dev (splits and dispatches the finished plan) |

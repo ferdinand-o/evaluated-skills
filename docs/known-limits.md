@@ -2441,8 +2441,7 @@ Was ungemessen bleibt und wo es beißt, nach Themen:
 
 ## market-analysis
 
-Stufe 1 (Modus `general`) und Stufe 2 (vier weitere Modi), Spec 31. Ein Konzeptvergleich
-(Stufe 3) ist nicht gebaut.
+Stufe 1 (Modus `general`), Stufe 2 (vier weitere Modi) und Stufe 3 (Konzeptvergleich), Spec 31.
 
 - **Die Skripte prüfen Form und Rechnung, nicht Wahrheit.** Ob ein Fakt wirklich beobachtet ist,
   ob er die Dimension trägt und ob ein Anker passt, entscheidet das Modell. Eine Angabe des
@@ -2463,6 +2462,19 @@ Stufe 1 (Modus `general`) und Stufe 2 (vier weitere Modi), Spec 31. Ein Konzeptv
 - **Der Wiederholungslauf hängt an der Anleitung.** Dass die alten Prüferdateien beiseite
   gelegt werden und der neue Prüfer die offenen Veto-IDs bekommt, prüft kein Skript. Ohne die
   IDs bleibt ein Veto stehen.
+- **Die Rangfolge ist ein Richterurteil, keine Messung.** Mit der Vorgabe von einer Runde
+  entscheidet je Paar ein Urteil in zwei Reihenfolgen. Die Richter sind Läufe desselben Modells;
+  auch ein Intervall zeigt nur ihre Streuung. Konzeptkarten sind nicht auf gleiche Länge
+  gebracht: Wer mehr Fakten hat, zeigt mehr.
+- **Ein Paar gilt als beurteilt, solange seine Belege gleich bleiben.** Wer
+  `pair-judgements.json`, ein `tournament.json` oder ein noch nicht eingesammeltes Urteil
+  löscht, würfelt neu; ein
+  umformulierter alter Beleg öffnet das Paar wie in der Einzelprüfung.
+- **Ein `GO` verlangt einen Beleg gegen das Nischen-Plateau.** Bei Gleichstand führt in der ACH
+  die pessimistischere Hypothese. Zahlende Kunden allein passen auch zu einer kleinen Nische.
+  In den Evals hat deshalb **kein Fall je ein `GO` erreicht**, auch keiner mit allen Ankern ab 75.
+- **Über Verdikte hinweg wird nicht verglichen.** Ein knappes `GO` steht vor jedem
+  `VALIDATE-FIRST`.
 - **Die Gates sind eigene Schwellen.** 60 % Marge, 24 Monate Payback, LTV:CAC 2, IER 3 stammen
   nicht aus einer Erhebung; die IER ist keine etablierte Kennzahl.
 - **Zahlen aus den Vergleichswerten gelten in der Prosa als belegt**, auch wenn sie dort für

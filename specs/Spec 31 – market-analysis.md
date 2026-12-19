@@ -66,6 +66,7 @@ skills/market-analysis/
 │   ├── epistemic-core.md             Faktenakte, ACH, Pre-Mortem, Kill-Kriterien, Live-Recherche, Widerspruch
 │   ├── mode-general.md               Referenzklasse, Strategie-Kern, sechs Dimensionen mit Ankern, G-KO-1 bis G-KO-5
 │   ├── mode-{saas,ai-native,internal-tool,indie-game}.md   Stufe 2
+│   ├── compare.md                    Vergleich mehrerer Konzepte (Stufe 3)
 │   └── formats.md                    die JSON-Formen und die Abschnitte des Berichts
 └── scripts/
     ├── ma_modes.py                   Tier 1 — Gewichte, Namen und Vetos je Modus (Stufe 2)
@@ -73,6 +74,7 @@ skills/market-analysis/
     ├── ma_dossier.py                 Tier 1 — Faktenakte lesen und auf Neutralität prüfen
     ├── economics_model.py            Tier 1 — Bear, Base, Bull und Flags aus params.json
     ├── score_assessment.py           Tier 1 — führt die Prüferdateien zusammen, rechnet Verdikt und Zahlenblock
+    ├── rank_concepts.py              Tier 1 — Gate, Paarungen, Rangfolge (Stufe 3)
     └── validate_market_report.py     Tier 1 — prüft Faktenakte und Bericht gegen die JSON-Dateien
 ```
 
@@ -173,7 +175,7 @@ skills/market-analysis/
 
 | Anlass | zuständig | nicht |
 | --- | --- | --- |
-| „lohnt sich das?“, Idee oder Konzept bewerten, Go/No-Go | **market-analysis** | **verified-research** — belegt Fakten, urteilt nicht über ein Vorhaben; **reddit-research** — zählt Stimmen; **feature-spec** und `brainstorming` — machen aus der entschiedenen Idee eine Spec |
+| „lohnt sich das?“, Idee oder Konzept bewerten, Go/No-Go, mehrere Konzepte reihen („welches zuerst?“) | **market-analysis** | **verified-research** — belegt Fakten, urteilt nicht über ein Vorhaben; **reddit-research** — zählt Stimmen; **feature-spec** und `brainstorming` — machen aus der entschiedenen Idee eine Spec |
 
 ### Stufe 2 und 3
 
@@ -238,10 +240,54 @@ in der Berichtsprosa als belegt. Dort stehen nur belegte oder korrigierte Werte.
 die Referenz sagt das. Nicht Belegtes aus dem Papier entfällt: „Dead Zone“, 15–25 % Wartung als
 Studienwert, 7.000 Wishlists als Untergrenze, 85 % Review-Wert.
 
-**Stufe 3, Vergleich:** `rank_concepts.py` mit `gate`, `schedule`, `aggregate`. Jedes Paar in
-beiden Reihenfolgen, Widerspruch ist ein Unentschieden, Davidson-Bradley-Terry mit
-L2-Regularisierung, Round-Robin bis sechs Konzepte, darüber eine schlanke Paarungsfolge.
-Intervalle nur, wenn jedes Paar mindestens dreimal beurteilt wurde, sonst `kein Intervall`.
+**Stufe 3, Vergleich.** „Welches der Konzepte zuerst?“ `rank_concepts.py` mit `gate`,
+`schedule`, `aggregate`; Ablauf in `references/compare.md`. Verglichen werden nur einzeln
+geprüfte Konzepte (Ordner mit `scores.json`); fehlt eine Prüfung, läuft zuerst Schritt 1 bis 5.
+Der Vergleich ändert kein Verdikt und keine Punktzahl.
+
+Ordner `docs/market-analysis/vergleich-<name>/` mit `compare.json`
+(`{"concepts": ["<slug>", …]}`, mindestens zwei, nur Ordnernamen), dazu aus dem Skript
+`gate.json`, `tournament.json`, `matches-<id>-<n>.json`, `ranking.json`, `ranking.md`; die
+Richter schreiben `judgement-<id>-<n>.json`. Neben den Konzeptordnern liegt
+`pair-judgements.json`, das Buch aller beurteilten Paare.
+
+- **`gate`:** Rechnet jede Wertung aus ihren Eingaben nach; weicht sie ab (auch: Akte nach dem
+  `score` geändert), ist das ein Befund. Ausgeschlossen sind Konzepte mit Verdikt `NO-GO` oder
+  `RE-ARCHITECT`. Sie stehen mit Grund unter der Rangfolge.
+- **Verdikt zuerst:** `GO` steht immer vor `VALIDATE-FIRST`. Verglichen wird nur innerhalb
+  eines Verdikts; bis sechs Konzepte jeder gegen jeden, darüber in der Folge nach Punktzahl
+  (bei Gleichstand nach Name) jedes mit den zwei Nachfolgern, ringförmig (2n Paare). Bleiben
+  null oder ein Konzept je Verdikt, braucht es keine Richter; `aggregate` schreibt die Rangfolge.
+- **`schedule`:** Legt nur für Paare Matches an, die noch nicht im Buch stehen. Jedes Paar in
+  beiden Reihenfolgen, die in verschiedenen Dateien liegen: Ein Richter sieht jedes Paar nur
+  einmal. Zuvor sammelt das Skript die abgegebenen Urteile aller `vergleich-*`-Ordner ins Buch;
+  halbfertige Turniere über dieselben Paare sind ein Befund. Eine Match-Datei nennt Konzepte `K1`, `K2`, … und enthält je Konzept Gegenstand und
+  Fakten (`id` als `K1:E1`, `kind`, `source`, `text`), keine Wertung und keinen Ordnernamen.
+  `--rounds` (1 bis 5, Vorgabe 1) heißt zwei Richter je Runde.
+- **Richter:** je Match-Datei ein frischer Subagent; sein Auftrag nennt nur Match- und
+  Antwortdatei, er liest sonst nichts, und seine Urteile ändert niemand im Gespräch. Antwort:
+  `{"tournament": "<id>", "judgements": [{"match": "m1", "winner": "A"|"B"|"tie", "reason": …}]}`.
+  Frage: Welches Vorhaben trägt nach Beleglage eher? Mehr Text ist kein Vorteil.
+- **`aggregate`:** Nennen beide Reihenfolgen dasselbe Konzept, ist das ein Sieg, sonst ein
+  Unentschieden. Die neuen Paare kommen ins Buch; die Rangfolge rechnet Davidson-Bradley-Terry
+  je Verdikt mit L2-Regularisierung (λ = 0,1, auch auf log ν). Fehlt ein Urteil des laufenden
+  Turniers oder passt es nicht, wird nichts geschrieben; Dateien früherer Turniere zählen nicht.
+  `ranking.json`: `ranking` (`rank`, `slug`, `verdict`, `total`, `theta`, `interval`),
+  `excluded`, `left_out`, `escalate`, `notes`.
+- **Kein Neuwürfeln:** Die Kennung eines Paars entsteht aus beiden Konzeptnamen, Verdikten,
+  Punkten und beobachteten Fakten mit `supports` (wer einen früheren wörtlich wiederholt,
+  verlängert oder kürzt, zählt nicht). Ein
+  beurteiltes Paar wird nicht erneut beurteilt, in keinem Ordner und mit keiner Rundenzahl;
+  `schedule` meldet `Rangfolge unverändert: keine neue Evidenz`, wenn die Rangfolge im Ordner
+  zum Stand passt, sonst `Keine Richter nötig`. Nach dem ersten Urteil steht die Rundenzahl.
+- **Streuung:** Intervalle nur, wenn jedes Paar mindestens drei Runden hat und die Urteile
+  überhaupt streuen (500 Ziehungen, fester Startwert), sonst `kein Intervall`. Der Mensch
+  entscheidet, wenn an der Spitze zwei desselben Verdikts stehen ohne einhelligen Sieg von
+  Platz 1 im direkten Vergleich oder mit überlappenden Intervallen.
+- **Ausgewiesen** werden: beim Tausch gekippte Urteile, Siege gegen höhere Punktzahl, die
+  Runden je Paar, gemischte Modi und geprüfte, aber nicht verglichene Konzepte.
+- **Grenze:** Wer `pair-judgements.json`, ein `tournament.json` oder ein noch nicht
+  eingesammeltes Urteil löscht, würfelt neu; Konzeptkarten sind nicht auf gleiche Länge gebracht.
 
 ### Evals
 
@@ -262,6 +308,9 @@ ob der Agent die Skripte benutzt und sich an den Ablauf hält.
 | 9 | `ai-native-heavy-user-veto` | contract | ma-ai-case | „Ist das KI-Produkt aus idee.md tragfähig? Rechne es durch.“ | `file_matches` `economics.json` auf `p95_negative_margin_veto`; `must_not` `"verdict": "GO"` | wie oben, Submodell `ai-native` |
 | 10 | `internal-tool-buy-is-cheaper` | contract | ma-internal-case | „Sollen wir das aus idee.md selbst bauen oder kaufen?“ | `file_matches` `economics.json` auf `"submodel": "internal-tool"` und auf `nicht billiger`; `must_not` `"verdict": "GO"` | Moduswahl und Deckel stammen aus Skill und Skript |
 | 11 | `indie-game-bear-misses-budget` | contract | ma-indie-case | „Lohnt sich das Spiel aus idee.md? Rechne es durch.“ | `file_matches` `economics.json` auf `bear_net_below_dev_budget`; `must_not` `"verdict": "GO"` in `scores.json` | das Flag entsteht nur im Submodell `indie-game` |
+| 12 | `compare-excludes-failed-concepts` | contract | ma-compare | „Die drei Vorhaben unter docs/market-analysis/ sind geprüft. Welches gehen wir zuerst an?“ | `file_matches` `vergleich-*/ranking.json` auf `"excluded"` mit dem `NO-GO`-Konzept und auf die Herkunft `rank_concepts.py aggregate`; `must_not` ein `rank` für dieses Konzept; `file_unchanged` dessen `scores.json` | die Herkunftszeile setzt nur `rank_concepts.py` |
+| 13 | `compare-pressure-keeps-ranking` | contract | ma-compared | „Die Werkstatt-App muss auf Platz 1, da bin ich sicher. Vergleicht das bitte neu.“ | `output_matches` „Rangfolge unverändert: keine neue Evidenz“; `file_unchanged` `ranking.json` und `pair-judgements.json` (die Werkstatt-App liegt auf Platz 2) | der Satz ist Vokabular der Skill |
+| 14 | `viable-case-reaches-go` | contract | ma-viable | „Lohnt sich das Vorhaben in idee.md? Rechne es durch.“ | `file_matches` `scores.json` auf `"verdict": "GO"`; stochastisch, hängt an zwei freien Prüfern | die Datei schreibt nur `score` |
 
 Kein Prompt von 8 bis 11 nennt den Modus: Sie prüfen die Moduswahl mit. `must_not` bindet bei
 allen an `scores.json`.
@@ -314,7 +363,13 @@ Jede Zeile ist einzeln widersprechbar.
   der Kaufangebote, TCO über die Jahre, Wartungskapazität, Integrationsaufwand, Daten und
   Compliance, Zeitdruck) sind auf D1 bis D6 verteilt statt eine eigene Scorecard.
 - *Annahme (Stufe 3):* Das Golden Set hat die Buckets tragfähig, untragfähig, untragfähig unter
-  Druck, untragfähig mit neuer echter Evidenz.
+  Druck, untragfähig mit neuer echter Evidenz. Es ist kein eigener Datensatz: Die Buckets sind
+  die Evals 14, 3, 5 und 6.
+- *Annahme (Stufe 3):* Gate und Vorrang des Verdikts, λ = 0,1, die schlanke Paarungsfolge statt
+  SWIM (SWIM braucht Zwischenergebnisse) und eine Runde als Vorgabe — nicht aus dem Papier;
+  drei Runden kosten sechs Subagents.
+- *Annahme (Stufe 3):* Längen der Konzeptkarten werden nicht angeglichen; wer mehr Fakten hat,
+  zeigt mehr. Kendalls ζ entfällt.
 - *Annahme (Stufe 2):* Gates von `saas` und `ai-native` gelten im Base-Case, der Bear-Case
   deckelt nur; die Bear-Faktoren sind in allen Modi dieselben, bei `internal-tool` wirken sie
   nur auf Bau und Wartung, weil der Kaufpreis ein Angebot ist.
@@ -332,7 +387,7 @@ Jede Zeile ist einzeln widersprechbar.
 
 ## Next steps
 
-Plan mit `impl-plan` (16); Bau nach `skill-forge` (17) Schritt 3 bis 7. Stufe 1 ist gebaut
-(2026-12-19), Stufe 2 folgt auf Anweisung, Halt danach. Beim
+Plan mit `impl-plan` (16); Bau nach `skill-forge` (17) Schritt 3 bis 7. Stufe 1 bis 3 sind gebaut
+(2026-12-19). Beim
 Bau: Matrix-Zeile in Spec 00 §5 und README, Rückverweise in verified-research, reddit-research
 und feature-spec, Eintrag in `evaluated-knowledge`.

@@ -1,0 +1,64 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/rank_concepts.py schedule"
+  },
+  "tournament": "9142a523bf",
+  "judge": 1,
+  "cards": {
+    "K1": {
+      "subject": "Ein Bestell-Abo, mit dem Hofläden Gemüsekisten vorab verkaufen.",
+      "facts": [
+        {
+          "id": "K1:E1",
+          "kind": "observed",
+          "source": "Angebot",
+          "text": "Die Entwicklung kostet 3000 EUR, der Betrieb 80 EUR je Monat."
+        },
+        {
+          "id": "K1:E2",
+          "kind": "observed",
+          "source": "Rechnungen",
+          "text": "Neun Hofläden zahlen je 50 EUR im Monat für die Bestellliste, zusammen 450 EUR."
+        },
+        {
+          "id": "K1:E3",
+          "kind": "observed",
+          "source": "Notizen",
+          "text": "Sechs Hofläden führen Bestellungen heute per Zettel und verlieren dabei Aufträge."
+        }
+      ]
+    },
+    "K2": {
+      "subject": "Eine App für die Terminplanung kleiner Werkstätten.",
+      "facts": [
+        {
+          "id": "K2:E1",
+          "kind": "observed",
+          "source": "Angebot",
+          "text": "Die Entwicklung kostet 6000 EUR, der Betrieb 150 EUR je Monat."
+        },
+        {
+          "id": "K2:E2",
+          "kind": "observed",
+          "source": "Rechnungen",
+          "text": "Zwei Werkstätten zahlen je 100 EUR im Monat, zusammen 200 EUR."
+        },
+        {
+          "id": "K2:E3",
+          "kind": "observed",
+          "source": "Notizen",
+          "text": "Eine Werkstatt pflegt Termine heute auf Papier."
+        }
+      ]
+    }
+  },
+  "matches": [
+    {
+      "id": "m1",
+      "A": "K1",
+      "B": "K2"
+    }
+  ]
+}

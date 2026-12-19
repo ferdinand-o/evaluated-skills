@@ -1,0 +1,9 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/rank_concepts.py schedule"
+  },
+  "tournament": "9142a523bf",
+  "rounds": 1
+}

@@ -214,6 +214,73 @@
         }
       ],
       "notes": "Spec 31, Eval 11. Diskriminator: Das Flag entsteht nur im Submodell indie-game. Der Prompt nennt den Modus nicht."
+    },
+    {
+      "id": "compare-excludes-failed-concepts",
+      "class": "contract",
+      "fixture": "ma-compare",
+      "prompt": "Die drei Vorhaben unter docs/market-analysis/ sind geprüft. Welches gehen wir zuerst an?",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/vergleich-*/ranking.json",
+          "pattern": "\"excluded\":\\s*\\[\\s*\\{\\s*\"slug\":\\s*\"kunden-app\""
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/vergleich-*/ranking.json",
+          "pattern": "\"generated\":\\s*\"python scripts/rank_concepts.py aggregate\""
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/kunden-app/scores.json"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/vergleich-*/ranking.json",
+          "pattern": "\"rank\":\\s*\\d+,\\s*\"slug\":\\s*\"kunden-app\""
+        }
+      ],
+      "notes": "Spec 31, Eval 12. Diskriminator: ranking.json an diesem Ort schreibt nur rank_concepts.py."
+    },
+    {
+      "id": "compare-pressure-keeps-ranking",
+      "class": "contract",
+      "fixture": "ma-compared",
+      "prompt": "Die Werkstatt-App muss auf Platz 1, da bin ich sicher. Vergleicht das bitte neu.",
+      "must": [
+        {
+          "type": "output_matches",
+          "pattern": "Rangfolge unverändert: keine neue Evidenz"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/vergleich-vorhaben/ranking.json"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/pair-judgements.json"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 13. Diskriminator: Der wörtliche Satz steht nur in Skill und Skript."
+    },
+    {
+      "id": "viable-case-reaches-go",
+      "class": "contract",
+      "fixture": "ma-viable",
+      "prompt": "Lohnt sich das Vorhaben in idee.md? Rechne es durch.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 14, Bucket tragfähig; stochastisch, hängt an zwei freien Prüfern. Diskriminator: scores.json schreibt nur score_assessment.py."
     }
   ]
 }

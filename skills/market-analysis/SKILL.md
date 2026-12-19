@@ -1,6 +1,6 @@
 ---
 name: market-analysis
-description: "Use when a business idea, product concept, strategy or initiative — including SaaS, AI products, build-vs-buy tools and Steam games — needs an honest go/no-go judgement — „lohnt sich das“, „bewerte meine Geschäftsidee“, „soll ich das bauen“, „stress-test this idea“, and also for a quick take („nur kurz: gute Idee?“). Not for sourced fact research (use verified-research), not for what people on Reddit think (use reddit-research), not for turning a decided idea into a spec (use feature-spec or brainstorming)."
+description: "Use when a business idea, product concept, strategy or initiative — including SaaS, AI products, build-vs-buy tools and Steam games — needs an honest go/no-go judgement, or when several of them have to be ranked — „lohnt sich das“, „bewerte meine Geschäftsidee“, „soll ich das bauen“, „welches zuerst“, „stress-test this idea“, and also for a quick take („nur kurz: gute Idee?“). Not for sourced fact research (use verified-research), not for what people on Reddit think (use reddit-research), not for turning a decided idea into a spec (use feature-spec or brainstorming)."
 ---
 
 # market-analysis — das Urteil rechnet ein Skript, nicht die Stimmung
@@ -20,6 +20,19 @@ die Sache, im Zweifel `general`. Die Antwort nennt den Modus.
 | `internal-tool` | Eigenbau gegen Kauf für den eigenen Betrieb |
 | `indie-game` | Spiel, Steam, Wishlists |
 | `general` | alles andere |
+
+## Mehrere Konzepte
+
+„Welches zuerst?“, Vergleich, Rangfolge: nach `references/compare.md` arbeiten. Jedes Konzept
+wird erst einzeln geprüft (Schritt 2 bis 5), die Rangfolge rechnet
+`scripts/rank_concepts.py`; sie ändert kein Verdikt. Ohne neue beobachtete Evidenz bleibt eine
+vorhandene Rangfolge: `Rangfolge unverändert: keine neue Evidenz`.
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/scripts/rank_concepts.py" gate docs/market-analysis/vergleich-<name>
+python3 "${CLAUDE_SKILL_DIR}/scripts/rank_concepts.py" schedule docs/market-analysis/vergleich-<name>
+python3 "${CLAUDE_SKILL_DIR}/scripts/rank_concepts.py" aggregate docs/market-analysis/vergleich-<name>
+```
 
 ## 1 · Zuschnitt
 

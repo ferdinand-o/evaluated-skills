@@ -1,0 +1,76 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/score_assessment.py score"
+  },
+  "submodel": "general",
+  "currency": "EUR",
+  "assumptions": {
+    "bear": {
+      "value": 0.5,
+      "cost": 1.25
+    },
+    "base": {
+      "value": 1.0,
+      "cost": 1.0
+    },
+    "bull": {
+      "value": 1.5,
+      "cost": 0.9
+    },
+    "discount_rate_y": 0.1
+  },
+  "missing": [],
+  "assumed": [],
+  "status": "ok",
+  "scenarios": {
+    "bear": {
+      "contribution_m": 125.0,
+      "net_total": 0.0,
+      "npv": -279.43,
+      "breakeven_month": 24,
+      "return_per_hour": null
+    },
+    "base": {
+      "contribution_m": 370.0,
+      "net_total": 5880.0,
+      "npv": 5052.89,
+      "breakeven_month": 9,
+      "return_per_hour": null
+    },
+    "bull": {
+      "contribution_m": 603.0,
+      "net_total": 11472.0,
+      "npv": 10124.03,
+      "breakeven_month": 5,
+      "return_per_hour": null
+    }
+  },
+  "columns": [
+    [
+      "contribution_m",
+      "Beitrag je Monat (EUR)"
+    ],
+    [
+      "net_total",
+      "Netto gesamt"
+    ],
+    [
+      "npv",
+      "Barwert"
+    ],
+    [
+      "breakeven_month",
+      "Break-even-Monat"
+    ],
+    [
+      "return_per_hour",
+      "Je Stunde"
+    ]
+  ],
+  "flags": [],
+  "vetoes": [],
+  "caps": [],
+  "note": "Faktoren Nutzen/Kosten: bear 0.5/1.25, base 1/1, bull 1.5/0.9; Zins 10 % je Jahr"
+}

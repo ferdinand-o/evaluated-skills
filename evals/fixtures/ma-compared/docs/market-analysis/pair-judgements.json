@@ -1,0 +1,19 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/rank_concepts.py aggregate"
+  },
+  "pairs": {
+    "b7e6b0c7b5bf5318": {
+      "slugs": [
+        "hofladen-abo",
+        "werkstatt-app"
+      ],
+      "results": [
+        1.0
+      ],
+      "flips": 0
+    }
+  }
+}
