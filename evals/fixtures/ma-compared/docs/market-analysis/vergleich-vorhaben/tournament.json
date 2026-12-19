@@ -1,0 +1,15 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/rank_concepts.py schedule"
+  },
+  "tournament": "3e263d52a9",
+  "rounds": 1,
+  "pairs": {
+    "6eddd7ebe2cf1a57": [
+      "hofladen-abo",
+      "werkstatt-app"
+    ]
+  }
+}

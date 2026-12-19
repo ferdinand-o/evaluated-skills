@@ -93,6 +93,7 @@ Jede Description trägt eine explizite Abgrenzungsklausel gegen ihre zwei stärk
 | mobil kaputt, „geht das auf dem Handy?", bestehende Seite mobil prüfen | mobile-audit (15) | enterprise-ui, ui-architect, motion-landing (bauen mobil mit `references/mobile.md`; mobile-audit prüft nur) |
 | ad-hoc „fass zusammen" | visual-summary (11) | dev-report (periodisch), handoff (Sitzungsende) |
 | Stimmungsbild aus vielen Reddit-Threads, mit Zahlen („was sagt Reddit zu X“) | reddit-research (ohne Spec, von außen übernommen) | verified-research (12, Quellen-Tiers und Primärquellen), visual-summary (11, verdichtet Vorliegendes), Connector direkt (ein Thread oder ein Blick in ein Subreddit) |
+| „lohnt sich das?“, Idee oder Konzept bewerten, Go/No-Go, mehrere Konzepte reihen | market-analysis (31) | verified-research (12, belegt Fakten, urteilt nicht), reddit-research (zählt Stimmen), feature-spec (03) und brainstorming (machen aus der beschlossenen Idee eine Spec) |
 | Konzept/Thema erklären (kein Code) | explain (15) | learning-coach (Session mit Abruf), visual-summary (verdichtet Vorliegendes), architecture-map (Codebase) |
 | Implementierungsplan zu einer Spec | impl-plan (16) | work-plan (fremde Repos), brainstorming — die eigene Profil-Skill, nicht superpowers (die Spec davor), subagent-dev (zerlegt und dispatcht den fertigen Plan) |
 | Plan für Arbeit in einem beliebigen Repo (Spec, Befund, Auftrag) | work-plan (23) | impl-plan (16) (Specs dieser Sammlung), eingebauter Plan-Modus (Plan nur im Gespräch), subagent-dev (zerlegt und dispatcht den fertigen Plan) |

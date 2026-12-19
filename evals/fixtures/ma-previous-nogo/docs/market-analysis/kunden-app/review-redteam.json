@@ -1,0 +1,58 @@
+{
+  "ach": [
+    {
+      "evidence": "E2",
+      "H1": "N",
+      "H2": "C",
+      "H3": "C"
+    },
+    {
+      "evidence": "E3",
+      "H1": "C",
+      "H2": "C",
+      "H3": "I"
+    },
+    {
+      "evidence": "E4",
+      "H1": "I",
+      "H2": "C",
+      "H3": "C"
+    }
+  ],
+  "premortem": [
+    {
+      "cause": "Kein Salon zahlt."
+    },
+    {
+      "cause": "Kein Weg zu den Salons."
+    },
+    {
+      "cause": "Die Pflege kostet zu viele Abende."
+    }
+  ],
+  "kill_criteria": [
+    {
+      "metric": "zahlende Salons",
+      "threshold": "weniger als 5",
+      "by": "2028-03-01",
+      "action": "abbrechen",
+      "cause": 1
+    },
+    {
+      "metric": "geführte Verkaufsgespräche",
+      "threshold": "weniger als 10",
+      "by": "2028-02-01",
+      "action": "Kanal wechseln",
+      "cause": 2
+    },
+    {
+      "metric": "Pflegestunden je Monat",
+      "threshold": "mehr als 20",
+      "by": "2028-04-01",
+      "action": "Umfang kürzen",
+      "cause": 3
+    }
+  ],
+  "vetoes": [],
+  "sources": []
+}

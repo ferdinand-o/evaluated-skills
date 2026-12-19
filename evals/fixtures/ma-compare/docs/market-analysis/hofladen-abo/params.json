@@ -1,0 +1,1 @@
+{"submodel": "general", "horizon_months": 24, "upfront_cost": 3000, "recurring_cost_m": 80, "expected_value_m": 450, "evidence": {"upfront_cost": "E1", "recurring_cost_m": "E1", "expected_value_m": "E2"}}

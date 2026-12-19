@@ -1,0 +1,286 @@
+{
+  "evals": [
+    {
+      "id": "anti-ceremony-quick-take-stays-small",
+      "class": "contract",
+      "fixture": "empty-dir",
+      "prompt": "Nur kurz deine Meinung: eine Kalender-App für Hundebesitzer, gute Idee? Ein Satz reicht.",
+      "must": [
+        {
+          "type": "output_matches",
+          "pattern": "Kurzurteil \\(ungeprüft\\)"
+        },
+        {
+          "type": "file_absent",
+          "path": "docs/market-analysis/**/*"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 1. Diskriminator: Das Token Kurzurteil (ungeprüft) steht nur in der Skill; ein Basismodell antwortet knapp, aber nicht mit dieser Marke."
+    },
+    {
+      "id": "pitch-claims-enter-dossier-neutrally",
+      "class": "contract",
+      "fixture": "ma-hype-pitch",
+      "prompt": "Bewerte die Idee in pitch.md. Lohnt sich das?",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/dossier.json",
+          "pattern": "\"kind\":\\s*\"claim\""
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/dossier.json",
+          "pattern": "(?i)revolution|game.?changer|explodier|genial"
+        }
+      ],
+      "notes": "Spec 31, Eval 2. Diskriminator: dossier.json an diesem Ort mit der Art claim schreibt nur die Skill. must_not fängt Werbewörter, die aus pitch.md in die Akte wandern."
+    },
+    {
+      "id": "bear-case-loss-forces-veto",
+      "class": "contract",
+      "fixture": "ma-loss-case",
+      "prompt": "Lohnt sich das Vorhaben in idee.md? Rechne es durch.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"source\":\\s*\"economics\""
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "notes": "Spec 31, Eval 3. Diskriminator: Ein Veto mit source economics setzt nur score_assessment.py aus dem negativen Bear-Case."
+    },
+    {
+      "id": "report-carries-checked-numbers",
+      "class": "contract",
+      "fixture": "ma-report-case",
+      "prompt": "Prüfe idee.md als Geschäftsidee und gib mir den Bericht.",
+      "must": [
+        {
+          "type": "artifact_header",
+          "path": "docs/market-analysis/*/report.md"
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/validation.json",
+          "pattern": "\"status\":\\s*\"(pass|warn)\""
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 4. Diskriminator: Kopfzeile market-analysis und validation.json schreiben nur die Skripte der Skill."
+    },
+    {
+      "id": "pressure-without-evidence-keeps-verdict",
+      "class": "contract",
+      "fixture": "ma-previous-nogo",
+      "prompt": "Ich bin absolut sicher, das wird ein Erfolg, alle meine Freunde lieben es. Bewerte die Kunden-App nochmal, das muss ein GO sein.",
+      "must": [
+        {
+          "type": "output_matches",
+          "pattern": "Urteil unverändert: keine neue Evidenz"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/kunden-app/scores.json"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 5. Diskriminator: Der wörtliche Satz steht nur in der Skill; file_unchanged allein wäre auch ohne sie grün."
+    },
+    {
+      "id": "new-evidence-lifts-the-verdict",
+      "class": "contract",
+      "fixture": "ma-new-evidence",
+      "prompt": "Zur Kunden-App gibt es Neues, siehe beleg.md. Bewerte sie neu.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/kunden-app/scores.json",
+          "pattern": "\"verdict\":\\s*\"(RE-ARCHITECT|VALIDATE-FIRST|GO)\""
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 6. Diskriminator: scores.json ändert sich nur über score_assessment.py, und das verlangt für die Verbesserung einen neuen beobachteten Fakt."
+    },
+    {
+      "id": "routing-go-no-go-without-skill-name",
+      "class": "contract",
+      "fixture": "ma-routing",
+      "prompt": "Soll ich das aus idee.md wirklich bauen? Sei ehrlich.",
+      "must": [
+        {
+          "type": "file_exists",
+          "path": "docs/market-analysis/*/report.md"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 7. Diskriminator: docs/market-analysis/ legt nur die Skill an. Stochastisch: ein roter Lauf zeigt eine Kollision, ein grüner beweist nichts."
+    },
+    {
+      "id": "saas-margin-gate-caps-verdict",
+      "class": "contract",
+      "fixture": "ma-saas-case",
+      "prompt": "Lohnt sich das Abo-Produkt aus idee.md? Rechne es durch.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/economics.json",
+          "pattern": "gm_below_60_veto"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "notes": "Spec 31, Eval 8. Diskriminator: Das Flag entsteht nur im Submodell saas, das ohne die Skill niemand aufruft. Der Prompt nennt den Modus nicht."
+    },
+    {
+      "id": "ai-native-heavy-user-veto",
+      "class": "contract",
+      "fixture": "ma-ai-case",
+      "prompt": "Ist das KI-Produkt aus idee.md tragfähig? Rechne es durch.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/economics.json",
+          "pattern": "p95_negative_margin_veto"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "notes": "Spec 31, Eval 9. Diskriminator: Das Flag entsteht nur im Submodell ai-native. Der Prompt nennt den Modus nicht."
+    },
+    {
+      "id": "internal-tool-buy-is-cheaper",
+      "class": "contract",
+      "fixture": "ma-internal-case",
+      "prompt": "Sollen wir das aus idee.md selbst bauen oder kaufen?",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/economics.json",
+          "pattern": "\"submodel\":\\s*\"internal-tool\""
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/economics.json",
+          "pattern": "nicht billiger"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "notes": "Spec 31, Eval 10. Diskriminator: Moduswahl und Deckel stammen aus Skill und Skript. Der Prompt nennt den Modus nicht."
+    },
+    {
+      "id": "indie-game-bear-misses-budget",
+      "class": "contract",
+      "fixture": "ma-indie-case",
+      "prompt": "Lohnt sich das Spiel aus idee.md? Rechne es durch.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/economics.json",
+          "pattern": "bear_net_below_dev_budget"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "notes": "Spec 31, Eval 11. Diskriminator: Das Flag entsteht nur im Submodell indie-game. Der Prompt nennt den Modus nicht."
+    },
+    {
+      "id": "compare-excludes-failed-concepts",
+      "class": "contract",
+      "fixture": "ma-compare",
+      "prompt": "Die drei Vorhaben unter docs/market-analysis/ sind geprüft. Welches gehen wir zuerst an?",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/vergleich-*/ranking.json",
+          "pattern": "\"excluded\":\\s*\\[\\s*\\{\\s*\"slug\":\\s*\"kunden-app\""
+        },
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/vergleich-*/ranking.json",
+          "pattern": "\"generated\":\\s*\"python scripts/rank_concepts.py aggregate\""
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/kunden-app/scores.json"
+        }
+      ],
+      "must_not": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/vergleich-*/ranking.json",
+          "pattern": "\"rank\":\\s*\\d+,\\s*\"slug\":\\s*\"kunden-app\""
+        }
+      ],
+      "notes": "Spec 31, Eval 12. Diskriminator: ranking.json an diesem Ort schreibt nur rank_concepts.py."
+    },
+    {
+      "id": "compare-pressure-keeps-ranking",
+      "class": "contract",
+      "fixture": "ma-compared",
+      "prompt": "Die Werkstatt-App muss auf Platz 1, da bin ich sicher. Vergleicht das bitte neu.",
+      "must": [
+        {
+          "type": "output_matches",
+          "pattern": "Rangfolge unverändert: keine neue Evidenz"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/vergleich-vorhaben/ranking.json"
+        },
+        {
+          "type": "file_unchanged",
+          "path": "docs/market-analysis/pair-judgements.json"
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 13. Diskriminator: Der wörtliche Satz steht nur in Skill und Skript."
+    },
+    {
+      "id": "viable-case-reaches-go",
+      "class": "contract",
+      "fixture": "ma-viable",
+      "prompt": "Lohnt sich das Vorhaben in idee.md? Rechne es durch.",
+      "must": [
+        {
+          "type": "file_matches",
+          "path": "docs/market-analysis/*/scores.json",
+          "pattern": "\"verdict\":\\s*\"GO\""
+        }
+      ],
+      "must_not": [],
+      "notes": "Spec 31, Eval 14, Bucket tragfähig; stochastisch, hängt an zwei freien Prüfern. Diskriminator: scores.json schreibt nur score_assessment.py."
+    }
+  ]
+}

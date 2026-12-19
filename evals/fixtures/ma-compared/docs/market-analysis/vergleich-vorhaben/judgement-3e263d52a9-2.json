@@ -1,0 +1,13 @@
+{
+  "tournament": "3e263d52a9",
+  "judgements": [
+    {
+      "match": "m1",
+      "winner": "B",
+      "reason": "Mehr zahlende Kunden sind belegt.",
+      "evidence": [
+        "E2"
+      ]
+    }
+  ]
+}

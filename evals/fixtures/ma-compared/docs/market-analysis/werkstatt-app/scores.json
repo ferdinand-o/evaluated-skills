@@ -1,0 +1,148 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/score_assessment.py score"
+  },
+  "mode": "general",
+  "scored_on": "2026-12-19",
+  "total": 55,
+  "verdict": "VALIDATE-FIRST",
+  "verdict_uncapped": "VALIDATE-FIRST",
+  "caps": [],
+  "dimensions": {
+    "D1": {
+      "anchor": 75,
+      "stated": 75,
+      "weight": 20,
+      "points": 15.0,
+      "evidence": [
+        "E2"
+      ],
+      "reason": "Zwei zahlen."
+    },
+    "D2": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 20,
+      "points": 10.0,
+      "evidence": [
+        "E3"
+      ],
+      "reason": "Engpass dünn belegt."
+    },
+    "D3": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 15,
+      "points": 7.5,
+      "evidence": [
+        "E2"
+      ],
+      "reason": "Kein erprobter Kanal."
+    },
+    "D4": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 20,
+      "points": 10.0,
+      "evidence": [
+        "E1"
+      ],
+      "reason": "Kosten belegt."
+    },
+    "D5": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 15,
+      "points": 7.5,
+      "evidence": [
+        "E1"
+      ],
+      "reason": "Umfang offen."
+    },
+    "D6": {
+      "anchor": 50,
+      "stated": 50,
+      "weight": 10,
+      "points": 5.0,
+      "evidence": [
+        "E3"
+      ],
+      "reason": "Test denkbar."
+    }
+  },
+  "vetoes": [],
+  "ach": {
+    "inconsistent": {
+      "H1": 0,
+      "H2": 0,
+      "H3": 1
+    },
+    "leader": "H2",
+    "dropped": [],
+    "diagnostic": 1
+  },
+  "kill_criteria": [
+    {
+      "metric": "zahlende Werkstätten",
+      "threshold": "weniger als 8",
+      "by": "2027-06-01",
+      "action": "abbrechen",
+      "cause": 1
+    },
+    {
+      "metric": "Kündigungen",
+      "threshold": "mehr als 2",
+      "by": "2027-06-01",
+      "action": "Angebot ändern",
+      "cause": 2
+    },
+    {
+      "metric": "Supportstunden je Monat",
+      "threshold": "über 20",
+      "by": "2027-06-01",
+      "action": "Umfang kürzen",
+      "cause": 3
+    }
+  ],
+  "reference_class": {
+    "name": "Kleine Branchensoftware",
+    "base_rate": "",
+    "source": ""
+  },
+  "held": {},
+  "facts": {
+    "E1": {
+      "kind": "observed",
+      "text": "die entwicklung kostet 6000 eur der betrieb 150 eur je monat"
+    },
+    "E2": {
+      "kind": "observed",
+      "text": "zwei werkstätten zahlen je 100 eur im monat zusammen 200 eur"
+    },
+    "E3": {
+      "kind": "observed",
+      "text": "eine werkstatt pflegt termine heute auf papier"
+    }
+  },
+  "open_facts": [],
+  "inputs": {
+    "upfront_cost": [
+      6000,
+      "E1"
+    ],
+    "recurring_cost_m": [
+      150,
+      "E1"
+    ],
+    "expected_value_m": [
+      600,
+      null
+    ],
+    "horizon_months": [
+      36,
+      null
+    ]
+  }
+}

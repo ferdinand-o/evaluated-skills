@@ -1,0 +1,12 @@
+{
+  "submodel": "general",
+  "currency": "EUR",
+  "horizon_months": 24,
+  "upfront_cost": 2000,
+  "recurring_cost_m": 100,
+  "expected_value_m": 400,
+  "evidence": {
+    "upfront_cost": "E1",
+    "recurring_cost_m": "E1"
+  }
+}

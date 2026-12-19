@@ -147,4 +147,4 @@ Paraphrase Reddit content; quote only short phrases (under 15 words, at most one
 ## Abgrenzung
 
 - **verified-research** — Quellenregister, Tiers, Primärquellen; Reddit ist dort höchstens Tier 3. Hier zählt die Menge der Stimmen, nicht die Güte einer Quelle.
-- **Connector direkt** — ein Thread oder ein schneller Blick in ein Subreddit braucht weder Plan noch Codebuch; **visual-summary** verdichtet nur Vorliegendes.
+- **Connector direkt** — ein Thread oder ein schneller Blick in ein Subreddit braucht weder Plan noch Codebuch; **visual-summary** verdichtet nur Vorliegendes, **market-analysis** urteilt über ein Vorhaben.

@@ -2439,6 +2439,72 @@ Was ungemessen bleibt und wo es beißt, nach Themen:
   Längen aller davor). Bei den gut hundert Zeilen der SKILL.md unmerklich; es beißt erst, wenn der
   Scan auf eine lange Datei ausgedehnt wird.
 
+## market-analysis
+
+Stufe 1 (Modus `general`), Stufe 2 (vier weitere Modi) und Stufe 3 (Konzeptvergleich), Spec 31.
+
+- **Die Skripte prüfen Form und Rechnung, nicht Wahrheit.** Ob ein Fakt wirklich beobachtet ist,
+  ob er die Dimension trägt und ob ein Anker passt, entscheidet das Modell. Eine Angabe des
+  Nutzers („12 Salons haben bezahlt“) kann als `observed` in die Akte kommen.
+- **Der frühere Stand hängt am Ordner.** Ein neuer Slug oder ein gelöschtes `scores.json` fängt
+  bei null an. Ein umformulierter alter Beleg, der den alten Wortlaut nicht enthält, gilt als neu.
+- **`expected_value_m` ist nicht scharf definiert.** Setzt der Agent die heutigen Einnahmen ein,
+  kippt ein frühes Vorhaben über den halbierten Bear-Wert in G-KO-4 (so geschehen im Lauf zu
+  Eval 4). Setzt er die Prognose des Nutzers ein, fehlt das Veto, und nur der `GO`-Deckel wegen
+  des fehlenden Belegs bleibt.
+- **Nicht jede Lockerung braucht einen Beleg.** Festgehalten werden Anker, Vetos, Abbruchkriterien,
+  Beträge und Laufzeit. Ein Zins, der von 20 % auf den Standard zurückgeht, oder ein nachgetragener
+  Verweis auf einen alten Fakt kann einen Deckel lösen, sobald irgendein neuer Beleg das bessere
+  Verdikt trägt.
+- **Den Modus wählt das Modell.** Ein KI-Abo als `saas` gerechnet hätte kein P95- und kein
+  IER-Gate. Die Reihenfolge steht in der SKILL.md, kein Skript prüft sie. Ein neuer Ordner
+  erlaubt eine neue Wahl.
+- **Der Wiederholungslauf hängt an der Anleitung.** Dass die alten Prüferdateien beiseite
+  gelegt werden und der neue Prüfer die offenen Veto-IDs bekommt, prüft kein Skript. Ohne die
+  IDs bleibt ein Veto stehen.
+- **Die Rangfolge ist ein Richterurteil, keine Messung.** Mit der Vorgabe von einer Runde
+  entscheidet je Paar ein Urteil in zwei Reihenfolgen. Die Richter sind Läufe desselben Modells;
+  auch ein Intervall zeigt nur ihre Streuung. Konzeptkarten sind nicht auf gleiche Länge
+  gebracht: Wer mehr Fakten hat, zeigt mehr.
+- **Ein Paar gilt als beurteilt, solange seine Belege gleich bleiben.** Wer
+  `pair-judgements.json`, ein `tournament.json` oder ein noch nicht eingesammeltes Urteil
+  löscht, würfelt neu; ebenso wer einen alten Fakt umschreibt oder unter neuer ID umformuliert.
+- **Suchregeln und die Prüfung der Vergleichstitel sind Anweisung, keine Kontrolle.** Kein
+  Skript sieht die Suchanfragen oder prüft, ob jeder Titel gesucht wurde. Dasselbe gilt für
+  die Regeln zum Dateizugriff: Der `general-purpose`-Rückfall bekommt die Agent-Datei als
+  Auftrag, hat aber weiter alle Werkzeuge. In einem Lauf ohne diese Datei las er
+  Ausgangsdateien und eine frühere Wertung.
+- **Die fünf Abbruchkriterien in `indie-game` sind Anweisung.** Das Skript verlangt in jedem
+  Modus nur drei. Eine Prüfung auf fünf ließe ältere Berichte mit dreien durchfallen.
+- **`titles` füllt das Modell selbst.** Wer dort einen Satz einträgt und ihn in Anführungszeichen
+  setzt, umgeht die Prüfung auf Ich-Form und Werbewörter.
+  Jeder neue beobachtete Fakt öffnet die Paare des Konzepts, auch ein belangloser.
+- **Ein `GO` kann eine kleine Nische sein.** Das Nischen-Plateau sperrt nicht; der Zahlenblock
+  sagt, wenn es nicht widerlegt ist. Gesperrt wird nur, wenn gegen strukturelles Scheitern nicht
+  mehr spricht als gegen den tragfähigen Fall.
+- **Über Verdikte hinweg wird nicht verglichen.** Ein knappes `GO` steht vor jedem
+  `VALIDATE-FIRST`.
+- **Die Gates sind eigene Schwellen.** 60 % Marge, 24 Monate Payback, LTV:CAC 2, IER 3 stammen
+  nicht aus einer Erhebung; die IER ist keine etablierte Kennzahl.
+- **Zahlen aus den Vergleichswerten gelten in der Prosa als belegt**, auch wenn sie dort für
+  etwas anderes stehen (eine „10“ aus einem ACV-Band belegt „10 %“).
+- **Ein `GO` ist in den neuen Modi schwer zu erreichen.** Es verlangt Fixkosten, Kundenzahl und
+  Entwicklungskosten als beobachtete Fakten und einen Bear-Case, der die Fixkosten deckt. Vor dem
+  Start ist meist `VALIDATE-FIRST` oder `RE-ARCHITECT` das Ergebnis.
+- **Valves Staffel rechnet in der Währung der Eingabe**, ohne Umrechnung aus USD.
+- **Die Plugin-Agents sind in den Evals nicht installiert.** Alle Läufe fuhren den
+  `general-purpose`-Rückfall. Dass die Installation beide Agents lädt, ist geprüft
+  (`claude plugin details`), ihr Verhalten in einem Lauf nicht.
+- **Offline ist ohne Plugin-Agents nur eine Anweisung.** Auch mit ihnen darf der Prüfer `Write`
+  benutzen; die `tools`-Liste begrenzt nicht auf eine Datei.
+- **Das Gespräch schreibt Faktenakte und Parameter selbst.** Die Trennung beginnt erst bei den
+  Prüfern. Ob Prüferdateien nachträglich geändert wurden, sieht kein Skript.
+- **Kein Eval prüft die Live-Recherche**, keiner den Verlauf über mehrere Turns. H und V aus dem
+  Konzeptpapier sind damit ungemessen, κ gegen menschliche Experten ebenso.
+- **Zahlenprüfung nur für Geld und Prozent.** Kundenzahlen, Faktoren und Zeiträume in der Prosa
+  bleiben ungeprüft.
+- **claude.ai** wurde nicht probiert, auch nicht, ob es die `agents`-Liste annimmt.
+
 ## skill-dir
 
 Spec 25 (2026-10-14): Jeder Skript-Aufruf steht in der SKILL.md als

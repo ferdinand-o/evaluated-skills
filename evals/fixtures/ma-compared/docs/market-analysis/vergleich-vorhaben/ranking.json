@@ -1,0 +1,48 @@
+{
+  "_meta": {
+    "skill": "market-analysis",
+    "schema": 1,
+    "generated": "python scripts/rank_concepts.py aggregate"
+  },
+  "state": "e954c451f7102789",
+  "nu": [
+    0.3855
+  ],
+  "ranking": [
+    {
+      "rank": 1,
+      "slug": "hofladen-abo",
+      "mode": "general",
+      "verdict": "VALIDATE-FIRST",
+      "total": 66.25,
+      "theta": 1.2123,
+      "interval": null
+    },
+    {
+      "rank": 2,
+      "slug": "werkstatt-app",
+      "mode": "general",
+      "verdict": "VALIDATE-FIRST",
+      "total": 55,
+      "theta": -1.2123,
+      "interval": null
+    }
+  ],
+  "excluded": [
+    {
+      "slug": "kunden-app",
+      "verdict": "NO-GO",
+      "total": 41.25,
+      "reason": "41.25 Punkte"
+    }
+  ],
+  "left_out": [],
+  "escalate": [],
+  "notes": [
+    "1 Paare, Runden je Paar: 1.",
+    "Beim Tausch der Reihenfolge gekippt: 0 von 1 Paarurteilen.",
+    "Sieg gegen ein Konzept mit höherer Punktzahl: 0 von 1.",
+    "Die Richter sind Läufe desselben Modells, keine unabhängige Stichprobe.",
+    "Unter drei Runden ist die Streuung der Richter ungemessen."
+  ]
+}

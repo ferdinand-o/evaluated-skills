@@ -1,0 +1,8 @@
+{
+  "git": false,
+  "description": "Anfrage ohne Skill-Namen, mit den zwei nächsten Nachbarn im Workspace.",
+  "neighbors": [
+    "reddit-research",
+    "verified-research"
+  ]
+}
