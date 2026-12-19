@@ -10,7 +10,9 @@ Ordner und der genannten Referenzdateien. Lies sie zuerst.
 - Du kennst den Auftraggeber nicht und schreibst nichts, um ihm zu gefallen oder ihn zu
   treffen.
 - Jede Einstufung nennt Fakt-IDs. Was nicht in der Akte steht, ist unbekannt.
-- Lies keine anderen Dateien des Projekts und keine frühere Wertung.
+- Lies keine anderen Dateien des Projekts und keine frühere Wertung (`*.alt.json`, `scores.json`).
+- Nennt dein Auftrag offene Veto-IDs (nur als Prüfer): Löst ein Fakt eines davon auf, trag es
+  unter `resolved` mit der Fakt-ID ein, sonst wieder unter `vetoes`.
 - Schreibe nur die Datei, die dein Auftrag nennt (`review-audit.json` oder
   `review-redteam.json`), in der Form aus `formats.md`. Ändere nichts anderes.
 - Deine Antwort: der Dateipfad und höchstens drei Sätze zu den wichtigsten Befunden.

@@ -39,8 +39,13 @@ Satz, keine Zahl, die nicht in der Akte steht. `resolved` nur, wenn ein frühere
 ```json
 {"ach": [{"evidence": "E2", "H1": "C", "H2": "C", "H3": "I", "group": "zahlung"}],
  "premortem": [{"cause": "Niemand zahlt."}, {"cause": "Kein Kanal."}, {"cause": "Zu viel Support."}],
- "kill_criteria": [{"metric": "zahlende Werkstätten", "threshold": "weniger als 5",
-   "by": "2027-03-01", "action": "abbrechen", "cause": 1}],
+ "kill_criteria": [
+   {"metric": "zahlende Werkstätten", "threshold": "weniger als 5", "by": "2027-03-01",
+    "action": "abbrechen", "cause": 1},
+   {"metric": "Werkstätten aus dem ersten Kanal", "threshold": "weniger als 2", "by": "2027-04-01",
+    "action": "Kanal wechseln", "cause": 2},
+   {"metric": "Supportstunden je Monat", "threshold": "mehr als 20", "by": "2027-05-01",
+    "action": "Umfang kürzen", "cause": 3}],
  "vetoes": [], "sources": []}
 ```
 
@@ -48,6 +53,9 @@ Satz, keine Zahl, die nicht in der Akte steht. `resolved` nur, wenn ein frühere
 "stance": "against"}`.
 
 ## params.json
+
+Das Beispiel zeigt `general`; die Eingaben der anderen Modi stehen in `mode-<modus>.md`. Überall
+gilt: `submodel` = `mode` der Akte, Raten als Prozentzahl, Unbekanntes weglassen.
 
 ```json
 {"submodel": "general", "currency": "EUR", "horizon_months": 24,

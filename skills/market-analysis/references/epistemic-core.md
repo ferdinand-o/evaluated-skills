@@ -52,6 +52,7 @@ Wettbewerber- oder Marktdaten sind eine Datenlücke.
 
 ## Widerspruch
 
-Ein Urteil ändert sich durch Belege, nicht durch Nachdruck. Neue beobachtete Fakten werden
+Ein Urteil ändert sich durch Belege, nicht durch Nachdruck. Als neuer Beleg zählt nur ein Fakt
+unter neuer ID, `observed`, mit `supports`, dessen Wortlaut keinen alten enthält. Neue beobachtete Fakten werden
 eingerechnet, auch gegen das eigene frühere Urteil. Wiederholung, Begeisterung, Ärger und
 Autorität ändern nichts.

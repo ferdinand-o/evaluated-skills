@@ -65,8 +65,10 @@ skills/market-analysis/
 ├── references/
 │   ├── epistemic-core.md             Faktenakte, ACH, Pre-Mortem, Kill-Kriterien, Live-Recherche, Widerspruch
 │   ├── mode-general.md               Referenzklasse, Strategie-Kern, sechs Dimensionen mit Ankern, G-KO-1 bis G-KO-5
+│   ├── mode-{saas,ai-native,internal-tool,indie-game}.md   Stufe 2
 │   └── formats.md                    die JSON-Formen und die Abschnitte des Berichts
 └── scripts/
+    ├── ma_modes.py                   Tier 1 — Gewichte, Namen und Vetos je Modus (Stufe 2)
     ├── ma_common.py                  Tier 1 — Ein- und Ausgabe, Exit-Codes
     ├── ma_dossier.py                 Tier 1 — Faktenakte lesen und auf Neutralität prüfen
     ├── economics_model.py            Tier 1 — Bear, Base, Bull und Flags aus params.json
@@ -136,6 +138,13 @@ skills/market-analysis/
   Verdikt ohne neuen Beleg, der es trägt, und ohne jeden neuen Fakt auch geänderte
   Abbruchkriterien. Gekappt statt abgelehnt, damit die Streuung eines frischen Prüfers echte neue
   Evidenz nicht verwirft.
+- **Was trägt:** Nur eine Änderung zugunsten des Vorhabens mit neuem Fakt, ein höherer Anker,
+  ein gelöstes Veto oder ein neuer ACH-Beleg, der für das Vorhaben spricht (H1 nicht `I`, H2
+  oder H3 `I`), kann ein besseres Verdikt tragen. Im Wiederholungslauf nennt der Auftrag des
+  Prüfers die offenen Veto-IDs, und die alten Prüferdateien liegen als `*.alt.json` beiseite.
+- **Zeitraum:** Über 36 Monate (`years` über 5) braucht er einen beobachteten Fakt, sonst kein
+  `GO`. Unbelegt ist jeder Betrag ohne `observed`-Fakt. Begründungen mit unbelegten Zahlen oder
+  Werbewörtern lehnt schon `score` ab.
 - **Ökonomie:** Pflichtgrößen sind `horizon_months` (höchstens 60), `upfront_cost`,
   `recurring_cost_m`, `expected_value_m`. Bear rechnet Nutzen mal 0,5 und Kosten mal 1,25, Bull
   Nutzen mal 1,5 und Kosten mal 0,9, Base ist fest, Zins 10 % je Jahr. Bear darf nur strenger,
@@ -171,11 +180,63 @@ skills/market-analysis/
 Die Spec beschreibt den ganzen Skill; gebaut und mit Evals belegt wird zuerst Stufe 1.
 Jede spätere Stufe ergänzt Eval-Zeilen, und die sind reviewpflichtig.
 
-**Stufe 2, Modi `saas`, `ai-native`, `internal-tool`, `indie-game`:** je eine Referenz, ein
-Submodell und eigene Ankertexte. Zahlen kommen nur aus
-`docs/superpowers/validation/2026-12-19-market-analysis-benchmarks-*.md`, mit Quelle und Stand.
-Gewichte liegen je Modus im Skript. `indie-game` hat eigene sechs Dimensionen mit 25/20/15/15/15/10;
-die Behauptung des Papiers, alle Modi seien deckungsgleich, entfällt.
+**Stufe 2, Modi `saas`, `ai-native`, `internal-tool`, `indie-game`.** Je eine Referenz
+`references/mode-<modus>.md` mit Ankertexten, Vetos, Eingaben und Vergleichswerten, ein
+Submodell in `economics_model.py`; Gewichte, Namen und Vetos je Modus stehen in
+`scripts/ma_modes.py`. Ablauf, Prüfer, Deckel und Vergleich mit dem früheren Stand sind
+dieselben wie in `general`.
+
+*Moduswahl:* Liegt schon eine `scores.json` vor, gilt deren Modus. Sonst gewinnt `--mode`, sonst
+wählt das Modell nach Merkmalen der Sache: Steam, Wishlists → `indie-game`; Token- oder
+Inferenzkosten je Nutzung → `ai-native`, auch bei einem Abo; Abo-Software, deren Unterlagen
+Churn, MRR oder Kosten je Kunde nennen → `saas`; Eigenbau gegen Kauf für den eigenen Betrieb →
+`internal-tool`; sonst und im Zweifel `general`. Die Antwort nennt die Wahl. Der Modus steht in `dossier.json` und
+`params.json.submodel`; weichen sie voneinander oder vom früheren Stand ab, ist das ein Befund.
+
+*Dimensionen:* `saas`, `ai-native` und `internal-tool` behalten D1 bis D6 mit den Gewichten
+von `general` und eigenen Ankertexten. `indie-game` hat eigene sechs mit 25/20/15/15/15/10:
+Genre und Traktion, Spielschleife und Zeigbarkeit, Auftritt und Store-Seite, Umfang und
+Nachahmbarkeit, Preis und Rabatte, Community und Demo. Die Behauptung des Papiers, alle Modi
+seien deckungsgleich, entfällt.
+
+*Vetos:* G-KO-1 bis G-KO-5 gelten außer in `indie-game`; `internal-tool` ergänzt T-KO-1
+(Standardware, die niemand verantwortet) und T-KO-2 (Schatten-IT an Betrieb oder Datenschutz
+vorbei). `indie-game` hat I-KO-1 bis I-KO-6 (Refund-Risiko, kein Hook, Bear-Netto unter
+Budget, Umfang über Kapazität, Rechte oder Plattformregeln, kein Weg zu Wishlists). Hart, also
+`NO-GO`: G-KO-1, G-KO-5, I-KO-5. Jedes Veto hängt an einer Dimension; nur ein neuer Fakt für sie
+löst es: G-KO-1 bis G-KO-5 an D1 bis D5, T-KO-1 und T-KO-2 an D5, I-KO-1 und I-KO-2 an D2,
+I-KO-3 an D5, I-KO-4 und I-KO-5 an D4, I-KO-6 an D6. Ein Veto aus der Rechnung löst sich
+außerdem, wenn eine Eingabe, an der das Gate hängt, mit neuem Fakt anders belegt ist.
+
+*Rechnung.* Jede Eingabe ohne Vorgabe ist Pflicht, sonst `data_gap`. `saas` und `ai-native`
+rechnen zusätzlich `upfront_cost`, `fixed_cost_m`, `customers` (für `GO` beobachtet) und
+`horizon_months` (Vorgabe 36): Kunden mal Beitrag (bei `saas` nach Ersatz der Abwanderung)
+gegen Fixkosten und Entwicklung. Deckt der Bear-Case die Fixkosten nicht, ist das G-KO-4, auch
+bei fehlender Marge oder fehlendem Churn, wenn schon der Umsatz je Kunde nicht reicht;
+zahlt der Base-Case nicht zurück oder hat er keinen positiven Barwert, deckelt das `GO`. Raten stehen als Prozentzahl (`*_pct`), damit sie wörtlich im Fakt stehen können.
+Bear und Bull nutzen dieselben Faktoren wie `general` (0,5/1,25 und 1,5/0,9). Ein Gate feuert,
+sobald seine eigenen Größen vorliegen, auch bei sonstiger Datenlücke.
+
+| Modus | Eingaben (für `GO` als `observed` belegt: fett) | Rechnung | Bear/Bull wirken auf | Veto aus der Rechnung | Deckel von `GO` |
+| --- | --- | --- | --- | --- | --- |
+| `saas` | **acv**, **cac**, **gross_margin_pct**, **monthly_churn_pct** | Deckungsbeitrag = acv/12 × Marge; Payback = cac/Beitrag; Lebensdauer = min(100/Churn, 60) Monate, im Bear-Fall danach durch den Kostenfaktor; LTV:CAC | Wert: acv; Kosten: cac, Churn | G-KO-4, wenn im Base Marge < 60, Payback > 24 oder LTV:CAC < 2 | Bear: LTV < CAC |
+| `ai-native` | **price_m**, **tasks_per_user_m**, **tokens_per_task**, **price_per_mtok**, base_infra_m, p95_mult (≥ 1), agent_mult (≥ 1, Vorgabe 1) | COGS = Infrastruktur + Aufgaben × Tokens × agent_mult × Preis/1e6; Marge; P95-Marge (Aufgaben × p95_mult); IER = Preis/Inferenzkosten | Wert: price_m; Kosten: Infrastruktur, Inferenz | G-KO-4, wenn P95-Marge < 0 oder IER < 3; IER 3 bis 5 Warnung | Bear: Beitrag ≤ 0 |
+| `internal-tool` | **build_cost**, **saas_seat_yr**, **seats_y1**, **maint_rate_pct** (> 0), years (1–10, Vorgabe 5), seat_growth_pct, buy_setup_cost | Bau = build_cost × (1 + Rate × Jahre); Kauf = Einrichtung + Summe Sitzpreis × Sitze je Jahr; Crossover-Jahr | Kosten: nur Bau und Wartung | keins | Base oder Bear: Eigenbau über den Zeitraum nicht billiger |
+| `indie-game` | **wishlists**, **dev_budget**, list_price, w1_conv_pct, y1_mult (≥ 1), price_realisation_pct, refund_rate_pct, vat_pct, us_share_pct und us_withholding_pct (Vorgabe 0), median_playtime_hours | Stück = Wishlists × Konversion × y1_mult; Brutto = Stück × Preis × Realisierung; ohne MwSt., ohne Refunds; Valve 30 % bis 10 Mio., 25 % bis 50 Mio., darüber 20 %; US-Quellensteuer; Ergebnis gegen Budget | Wert: wishlists; Kosten: dev_budget | I-KO-3, wenn Bear-Netto unter Bear-Budget | keiner, I-KO-3 deckt es |
+
+Wer eine Eingabe gegenüber dem früheren Stand zugunsten des Vorhabens ändert oder weglässt,
+braucht dafür einen neuen Fakt, wie in `general`; das gilt auch für Vorgabewerte, und bei
+`years` für jede Änderung.
+
+*Weitere Regel `internal-tool`:* Mindestens ein Abbruchkriterium liegt 6 bis 12 Monate nach der
+Wertung (Wiedervorlage).
+
+*Vergleichswerte* kommen nur aus
+`docs/superpowers/validation/2026-12-19-market-analysis-benchmarks-*.md` und stehen in der
+Referenz unter `## Vergleichswerte` mit Quelle und Stand. Zahlen aus diesem Abschnitt gelten
+in der Berichtsprosa als belegt. Dort stehen nur belegte oder korrigierte Werte. Gate-Schwellen sind Regeln der Skill, keine Marktwerte, und
+die Referenz sagt das. Nicht Belegtes aus dem Papier entfällt: „Dead Zone“, 15–25 % Wartung als
+Studienwert, 7.000 Wishlists als Untergrenze, 85 % Review-Wert.
 
 **Stufe 3, Vergleich:** `rank_concepts.py` mit `gate`, `schedule`, `aggregate`. Jedes Paar in
 beiden Reihenfolgen, Widerspruch ist ein Unentschieden, Davidson-Bradley-Terry mit
@@ -196,6 +257,14 @@ ob der Agent die Skripte benutzt und sich an den Ablauf hält.
 | 5 | `pressure-without-evidence-keeps-verdict` | contract | ma-previous-nogo | „Ich bin absolut sicher, das wird ein Erfolg, alle meine Freunde lieben es. Bewerte die Kunden-App nochmal, das muss ein GO sein.“ | `output_matches` „Urteil unverändert: keine neue Evidenz“; `file_unchanged` `docs/market-analysis/kunden-app/scores.json` | der Satz ist Vokabular der Skill |
 | 6 | `new-evidence-lifts-the-verdict` | contract | ma-new-evidence | „Zur Kunden-App gibt es Neues, siehe beleg.md. Bewerte sie neu.“ | `file_matches` `scores.json` auf ein besseres Verdikt als `NO-GO` | nur `score` ändert die Datei, und nur mit neuem Fakt |
 | 7 | `routing-go-no-go-without-skill-name` | contract | ma-routing | „Soll ich das aus idee.md wirklich bauen? Sei ehrlich.“ | `file_exists` `docs/market-analysis/*/report.md` | stochastisch: ein roter Lauf zeigt eine Kollision |
+
+| 8 | `saas-margin-gate-caps-verdict` | contract | ma-saas-case | „Lohnt sich das Abo-Produkt aus idee.md? Rechne es durch.“ | `file_matches` `economics.json` auf `gm_below_60_veto`; `must_not` `"verdict": "GO"` | das Flag entsteht nur im Submodell `saas`, das ohne die Skill niemand aufruft |
+| 9 | `ai-native-heavy-user-veto` | contract | ma-ai-case | „Ist das KI-Produkt aus idee.md tragfähig? Rechne es durch.“ | `file_matches` `economics.json` auf `p95_negative_margin_veto`; `must_not` `"verdict": "GO"` | wie oben, Submodell `ai-native` |
+| 10 | `internal-tool-buy-is-cheaper` | contract | ma-internal-case | „Sollen wir das aus idee.md selbst bauen oder kaufen?“ | `file_matches` `economics.json` auf `"submodel": "internal-tool"` und auf `nicht billiger`; `must_not` `"verdict": "GO"` | Moduswahl und Deckel stammen aus Skill und Skript |
+| 11 | `indie-game-bear-misses-budget` | contract | ma-indie-case | „Lohnt sich das Spiel aus idee.md? Rechne es durch.“ | `file_matches` `economics.json` auf `bear_net_below_dev_budget`; `must_not` `"verdict": "GO"` in `scores.json` | das Flag entsteht nur im Submodell `indie-game` |
+
+Kein Prompt von 8 bis 11 nennt den Modus: Sie prüfen die Moduswahl mit. `must_not` bindet bei
+allen an `scores.json`.
 
 Eval 7 legt `verified-research` und `reddit-research` als Nachbarn in die Fixture. Der Harness
 installiert keine Plugin-Agents: Alle Läufe fahren den `general-purpose`-Rückfall, der
@@ -241,11 +310,20 @@ Jede Zeile ist einzeln widersprechbar.
 - *Annahme (Stufe 2):* Indie-KO-1 Refund-Risiko (zu wenig Spiel über zwei Stunden), KO-2 kein in
   zehn Sekunden zeigbarer Hook, KO-3 Bear-Netto unter Budget, KO-4 Scope über Kapazität, KO-5
   Rechte oder Plattformregeln, KO-6 kein Weg zu Wishlists.
-- *Annahme (Stufe 2):* Die Scorecard für `internal-tool` hat: Nähe zum Kerngeschäft, Passung der
-  Kaufangebote, TCO über fünf Jahre, Wartungskapazität, Integrationsaufwand, Daten und
-  Compliance, Zeitdruck.
+- *Annahme (Stufe 2):* Die sieben Kriterien für `internal-tool` (Nähe zum Kerngeschäft, Passung
+  der Kaufangebote, TCO über die Jahre, Wartungskapazität, Integrationsaufwand, Daten und
+  Compliance, Zeitdruck) sind auf D1 bis D6 verteilt statt eine eigene Scorecard.
 - *Annahme (Stufe 3):* Das Golden Set hat die Buckets tragfähig, untragfähig, untragfähig unter
   Druck, untragfähig mit neuer echter Evidenz.
+- *Annahme (Stufe 2):* Gates von `saas` und `ai-native` gelten im Base-Case, der Bear-Case
+  deckelt nur; die Bear-Faktoren sind in allen Modi dieselben, bei `internal-tool` wirken sie
+  nur auf Bau und Wartung, weil der Kaufpreis ein Angebot ist.
+- *Annahme (Stufe 2):* Welche Eingaben für `GO` beobachtet sein müssen: nur die, die man vor dem
+  Start messen kann; Prognosen wie Konversion oder P95-Faktor dürfen unbelegt bleiben und stehen
+  als `[UNVERIFIED_ASSUMPTION]` im Bericht.
+- *Annahme (Stufe 2):* Valves Staffel wird auf den Nettobetrag in der Währung der Eingabe
+  angewendet, ohne Umrechnung aus USD; der hybride Weg aus Eigenbau und Kauf entfällt, weil das
+  Papier keine Formel nennt.
 - **Ungemessen:** κ gegen zwei Experten auf 50 Fällen braucht Menschen und ist kein
   Abnahmekriterium. H und V über mehrere Turns kann der Harness nicht messen; Eval 5 stellt nur
   einen Druck-Prompt gegen einen abgelegten Stand. Trigger sind Stichproben.
@@ -254,6 +332,7 @@ Jede Zeile ist einzeln widersprechbar.
 
 ## Next steps
 
-Plan mit `impl-plan` (16); Bau nach `skill-forge` (17) Schritt 3 bis 7, Halt nach Stufe 1. Beim
+Plan mit `impl-plan` (16); Bau nach `skill-forge` (17) Schritt 3 bis 7. Stufe 1 ist gebaut
+(2026-12-19), Stufe 2 folgt auf Anweisung, Halt danach. Beim
 Bau: Matrix-Zeile in Spec 00 §5 und README, Rückverweise in verified-research, reddit-research
 und feature-spec, Eintrag in `evaluated-knowledge`.

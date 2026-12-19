@@ -265,6 +265,53 @@ def test_new_fact_that_was_not_cited_yet_still_counts_later():
     assert again["dimensions"]["D1"]["anchor"] == 25
 
 
+def test_bad_news_does_not_lift_the_verdict():
+    against_h1 = redteam()
+    against_h1["ach"] = [{"evidence": "E2", "H1": "I", "H2": "C", "H3": "C"}]
+    previous, _ = run(r=against_h1)
+    assert previous["verdict"] == "VALIDATE-FIRST"
+    d = with_fact(kind="observed", source="Angebot", text="Neues Angebot: Betrieb 150 EUR je Monat.",
+                  supports=["D4"])
+    worse = redteam()
+    worse["ach"].append({"evidence": "E9", "H1": "I", "H2": "C", "H3": "C"})
+    p = econ_params(recurring_cost_m=150,
+                    evidence={"upfront_cost": "E1", "recurring_cost_m": "E9", "expected_value_m": "E2"})
+    result, findings = run(d=d, p=p, r=worse, previous=previous)
+    assert findings == [] and result["verdict"] == "VALIDATE-FIRST"
+
+
+def test_held_review_veto_keeps_its_origin():
+    a = audit()
+    a["vetoes"] = [{"id": "G-KO-4", "evidence": ["E1"], "reason": "Kapazität fehlt."}]
+    first, _ = run(a=a)
+    second, _ = run(previous=first)
+    assert second["vetoes"][0]["source"] == "review"
+    d = with_fact(kind="observed", source="Angebot", text="Neues Angebot: Betrieb 90 EUR je Monat.",
+                  supports=["D5"])
+    p = econ_params(recurring_cost_m=90,
+                    evidence={"upfront_cost": "E1", "recurring_cost_m": "E9", "expected_value_m": "E2"})
+    third, _ = run(d=d, p=p, previous=second)
+    assert [v["id"] for v in third["vetoes"]] == ["G-KO-4"]
+
+
+def test_long_horizon_needs_an_observed_fact():
+    result, _ = run(p=econ_params(horizon_months=60))
+    assert result["verdict"] == "VALIDATE-FIRST" and any("horizon_months" in c for c in result["caps"])
+
+
+def test_reason_with_an_unbacked_figure_is_refused_before_scoring():
+    a = audit()
+    a["dimensions"]["D1"]["reason"] = "Der Markt ist 5000000 EUR groß."
+    assert any("unbelegte Zahl" in f for f in run(a=a)[1])
+
+
+def test_claim_backed_amount_is_marked_unverified():
+    p = econ_params(expected_value_m=30, evidence={"upfront_cost": "E1", "recurring_cost_m": "E1",
+                                                   "expected_value_m": "E3"})
+    out = score.economics_for(p, {f["id"]: f for f in dossier()["facts"]})
+    assert out["assumed"] == ["expected_value_m"]
+
+
 @pytest.mark.parametrize("fact", [
     {"kind": "claim", "text": "Alle Freunde sind begeistert.", "question": "Wer würde zahlen?"},
     {"kind": "observed", "source": "Nutzer", "text": dossier()["facts"][4]["text"] + " Stand bestätigt.", "supports": ["D1"]},

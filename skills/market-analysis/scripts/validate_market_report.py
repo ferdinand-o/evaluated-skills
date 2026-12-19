@@ -15,70 +15,17 @@ import economics_model
 import ma_common as common
 import ma_dossier
 import score_assessment as score
-from ma_dossier import HYPE, NUMBER, SCALE, numbers_in, readings
+from ma_dossier import HYPE
+from ma_figures import URL, _sections, _strings, backed_values, unbacked_figures
 PRAISE_OPENING = re.compile(
     r"^\W*(tolle|super|spannende|großartige|starke|interessante|great|awesome|exciting)\b", re.IGNORECASE)
 VERDICT_TOKEN = re.compile(r"(?<![\w-])(NO-GO|GO|RE-ARCHITECT|VALIDATE-FIRST)(?![\w-])")
-URL = re.compile(r"https?://[^\s)\]>\"'|]+")
-UNIT = r"(?:€|\$|%|EUR\b|USD\b|Euro\b|Prozent\b)"
-FIGURE = re.compile(rf"(?:€|\$|EUR|USD)\s?(?P<a>{NUMBER})(?:\s?(?P<as>{SCALE}))?"
-                    rf"|(?P<b>{NUMBER})(?:\s?(?P<bs>{SCALE}))?\s?{UNIT}")
 SECTIONS = ("Stärkste Gegenargumente", "Strategie-Kern", "Pre-Mortem", "Was das Urteil ändern würde",
             "Datenlücken")
 # Hier dürfen Zielwerte stehen, aber nur in Sätzen, die erkennbar eine Bedingung sind.
 TARGET_SECTION = "Was das Urteil ändern würde"
 CONDITIONAL = re.compile(r"\b(wenn|falls|sobald|erst|würden?|wäre[n]?|bräuchte[n]?|müsste[n]?|könnte[n]?)\b",
                          re.IGNORECASE)
-
-
-def _strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _strings(item)
-
-
-def _numbers(value):
-    if common.is_number(value):
-        yield abs(float(value))
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from _numbers(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from _numbers(item)
-
-
-def backed_values(dossier: dict, params: dict, economics: dict) -> set[float]:
-    """Zahlen aus Faktenakte, Rechenergebnis und belegten Parametern; unbelegte zählen nicht."""
-    backing = params.get("evidence") or {}
-    values = set(_numbers(economics))
-    values |= set(_numbers([params.get(k) for k in economics_model.AMOUNTS if backing.get(k)]))
-    values |= set(_numbers(params.get("horizon_months")))
-    values.add(economics["assumptions"]["discount_rate_y"] * 100)
-    for text in _strings({k: v for k, v in dossier.items() if k != "_meta"}):
-        values |= numbers_in(text)
-    return values
-
-
-def unbacked_figures(text: str, backed: set[float]) -> list[str]:
-    out = []
-    for m in FIGURE.finditer(text):
-        number, scale = (m["a"], m["as"]) if m["a"] else (m["b"], m["bs"])
-        decimals = len(re.split(r"[.,]", number)[-1]) if re.search(r"[.,]\d{1,2}$", number) else 0
-        if not any(abs(v - b) <= 0.005 * b or round(b, decimals) == v
-                   for v in readings(number, scale) for b in backed):
-            out.append(m.group(0).strip())
-    return out
-
-
-def _sections(prose: str) -> dict[str, str]:
-    parts = re.split(r"^## (.+?)\s*$", prose, flags=re.MULTILINE)
-    return {"": parts[0], **{parts[i]: parts[i + 1] for i in range(1, len(parts), 2)}}
 
 
 def check_report(folder: Path) -> tuple[list[str], list[str]]:
@@ -93,7 +40,7 @@ def check_report(folder: Path) -> tuple[list[str], list[str]]:
         findings.append("economics.json passt nicht zu params.json; erneut score_assessment.py score")
     report = common.read_text(folder / "report.md")
 
-    for key in ("verdict", "total", "caps", "dimensions", "vetoes", "ach", "kill_criteria", "reference_class", "facts"):
+    for key in ("verdict", "total", "caps", "dimensions", "vetoes", "ach", "kill_criteria", "reference_class", "facts", "mode"):
         if scores.get(key) != result[key]:
             findings.append(f"scores.json passt nicht zu den Eingaben ({key}); score erneut laufen lassen")
             break

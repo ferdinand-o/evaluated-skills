@@ -2441,7 +2441,8 @@ Was ungemessen bleibt und wo es beißt, nach Themen:
 
 ## market-analysis
 
-Stufe 1 (Modus `general`), Spec 31.
+Stufe 1 (Modus `general`) und Stufe 2 (vier weitere Modi), Spec 31. Ein Konzeptvergleich
+(Stufe 3) ist nicht gebaut.
 
 - **Die Skripte prüfen Form und Rechnung, nicht Wahrheit.** Ob ein Fakt wirklich beobachtet ist,
   ob er die Dimension trägt und ob ein Anker passt, entscheidet das Modell. Eine Angabe des
@@ -2456,6 +2457,20 @@ Stufe 1 (Modus `general`), Spec 31.
   Beträge und Laufzeit. Ein Zins, der von 20 % auf den Standard zurückgeht, oder ein nachgetragener
   Verweis auf einen alten Fakt kann einen Deckel lösen, sobald irgendein neuer Beleg das bessere
   Verdikt trägt.
+- **Den Modus wählt das Modell.** Ein KI-Abo als `saas` gerechnet hätte kein P95- und kein
+  IER-Gate. Die Reihenfolge steht in der SKILL.md, kein Skript prüft sie. Ein neuer Ordner
+  erlaubt eine neue Wahl.
+- **Der Wiederholungslauf hängt an der Anleitung.** Dass die alten Prüferdateien beiseite
+  gelegt werden und der neue Prüfer die offenen Veto-IDs bekommt, prüft kein Skript. Ohne die
+  IDs bleibt ein Veto stehen.
+- **Die Gates sind eigene Schwellen.** 60 % Marge, 24 Monate Payback, LTV:CAC 2, IER 3 stammen
+  nicht aus einer Erhebung; die IER ist keine etablierte Kennzahl.
+- **Zahlen aus den Vergleichswerten gelten in der Prosa als belegt**, auch wenn sie dort für
+  etwas anderes stehen (eine „10“ aus einem ACV-Band belegt „10 %“).
+- **Ein `GO` ist in den neuen Modi schwer zu erreichen.** Es verlangt Fixkosten, Kundenzahl und
+  Entwicklungskosten als beobachtete Fakten und einen Bear-Case, der die Fixkosten deckt. Vor dem
+  Start ist meist `VALIDATE-FIRST` oder `RE-ARCHITECT` das Ergebnis.
+- **Valves Staffel rechnet in der Währung der Eingabe**, ohne Umrechnung aus USD.
 - **Die Plugin-Agents sind in den Evals nicht installiert.** Alle Läufe fuhren den
   `general-purpose`-Rückfall. Dass die Installation beide Agents lädt, ist geprüft
   (`claude plugin details`), ihr Verhalten in einem Lauf nicht.

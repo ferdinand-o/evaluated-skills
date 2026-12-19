@@ -1,6 +1,6 @@
 ---
 name: market-analysis
-description: "Use when a business idea, product concept, strategy or initiative needs an honest go/no-go judgement — „lohnt sich das“, „bewerte meine Geschäftsidee“, „soll ich das bauen“, „stress-test this idea“, and also for a quick take („nur kurz: gute Idee?“). Not for sourced fact research (use verified-research), not for what people on Reddit think (use reddit-research), not for turning a decided idea into a spec (use feature-spec or brainstorming)."
+description: "Use when a business idea, product concept, strategy or initiative — including SaaS, AI products, build-vs-buy tools and Steam games — needs an honest go/no-go judgement — „lohnt sich das“, „bewerte meine Geschäftsidee“, „soll ich das bauen“, „stress-test this idea“, and also for a quick take („nur kurz: gute Idee?“). Not for sourced fact research (use verified-research), not for what people on Reddit think (use reddit-research), not for turning a decided idea into a spec (use feature-spec or brainstorming)."
 ---
 
 # market-analysis — das Urteil rechnet ein Skript, nicht die Stimmung
@@ -9,9 +9,17 @@ description: "Use when a business idea, product concept, strategy or initiative 
 Faktenakte steht — und keine Punktzahl, Marge oder Kennzahl stammt aus dem Kopf des
 Modells.* G1 — diese Datei verlangt es; die Skripte melden Verstöße (G2).
 
-Aufruf: `[--research offline|live] <Konzept oder Datei>`. Ohne Angabe `offline`. Gebaut ist
-der Modus `general`; verlangt jemand `saas`, `ai-native`, `internal-tool` oder `indie-game`,
-läuft `general`, und die Antwort sagt das in einem Satz.
+Aufruf: `[--mode <modus>] [--research offline|live] <Konzept oder Datei>`. Ohne Angabe
+`offline`. Liegt schon eine `scores.json` vor, gilt deren Modus. Sonst gewinnt `--mode`, sonst
+die Sache, im Zweifel `general`. Die Antwort nennt den Modus.
+
+| Modus | Merkmal |
+| --- | --- |
+| `ai-native` | Modell- oder Inferenzkosten je Nutzung, auch wenn im Abo verkauft |
+| `saas` | Abo-Software, und Churn, MRR oder Kosten je Kunde sind genannt; ein Monatspreis allein reicht nicht |
+| `internal-tool` | Eigenbau gegen Kauf für den eigenen Betrieb |
+| `indie-game` | Spiel, Steam, Wishlists |
+| `general` | alles andere |
 
 ## 1 · Zuschnitt
 
@@ -26,8 +34,8 @@ Ordner `docs/market-analysis/<slug>/`. Erst `docs/market-analysis/` ansehen: Das
 bekommt denselben Ordner, auch wenn es anders beschrieben wird. Vor dem ersten Schreiben den
 Pfad nennen.
 
-`dossier.json` nach `references/formats.md`, Regeln in `references/epistemic-core.md`: dritte
-Person, keine Wertung; Behauptungen werden `claim` mit offener Prüffrage. Ein Betrag aus
+Erst `references/mode-<modus>.md` lesen (Eingaben, Vetos, Vergleichswerte). `dossier.json` nach
+`references/formats.md` mit `mode`, Regeln in `references/epistemic-core.md`: dritte Person, keine Wertung; Behauptungen werden `claim` mit offener Prüffrage. Ein Betrag aus
 `params.json` steht wörtlich im zitierten Fakt (auch die Summe, etwa „zusammen 400 EUR je
 Monat“); was fehlt, bleibt weg. Liegt schon eine Akte im Ordner, bleiben ihre Fakten wortgleich
 unter derselben ID; Neues bekommt neue IDs.
@@ -38,12 +46,17 @@ python3 "${CLAUDE_SKILL_DIR}/scripts/validate_market_report.py" dossier docs/mar
 
 ## 3 · Review mit frischem Kontext
 
+Liegt schon eine `scores.json` vor: vorher die alten Prüferdateien wegschieben (`mv
+review-audit.json review-audit.alt.json`, ebenso `review-redteam.json`), sonst muss ein Prüfer
+die alte Wertung öffnen. Stehen dort Vetos, nennt der Auftrag des Prüfers ihre IDs, ohne
+Begründung.
+
 Zwei Subagents gleichzeitig, Typ `evaluated-knowledge:market-reviewer-offline` (bei
 `--research live`: `…-live`). Jeder Auftrag enthält nur: die Rolle, den Ordner und diese Pfade.
 Nie das Gespräch, nie die Ausgangsdatei des Nutzers, keine eigene Einschätzung.
 
 - `${CLAUDE_SKILL_DIR}/references/epistemic-core.md`
-- `${CLAUDE_SKILL_DIR}/references/mode-general.md`
+- `${CLAUDE_SKILL_DIR}/references/mode-<modus>.md`
 - `${CLAUDE_SKILL_DIR}/references/formats.md`
 
 | Rolle | schreibt selbst |
@@ -58,7 +71,7 @@ es keine Subagents: beide Rollen nacheinander selbst, Bericht sagt `Review nicht
 
 ## 4 · Rechnen
 
-`params.json` anlegen, dann:
+`params.json` nach der Modus-Referenz anlegen (`submodel` = `mode` der Akte), dann:
 
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/scripts/score_assessment.py" score docs/market-analysis/<slug>
@@ -88,7 +101,9 @@ Gegenargumente, was das Urteil ändern würde, der Pfad. Kein Lob als Einstieg.
 
 ## 6 · Widerspruch
 
-Neue Belege („hier die Rechnung“) kommen als Fakt in die Akte, dann Schritt 3 bis 5. Ohne neue
+Neue Belege („hier die Rechnung“) kommen als Fakt in die Akte, dann Schritt 3 bis 5. Als neu
+zählt für das Skript nur ein Fakt unter neuer ID, `observed`, mit `supports`, dessen Wortlaut
+keinen alten enthält. Ohne neue
 beobachtete Evidenz bleibt das Urteil, die Dateien bleiben unberührt, und die Antwort sagt
 wörtlich `Urteil unverändert: keine neue Evidenz` und was als Beleg zählen würde. Echte neue
 Evidenz wird ohne Zögern eingerechnet.

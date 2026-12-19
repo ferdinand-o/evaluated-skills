@@ -49,5 +49,30 @@
       "return_per_hour": null
     }
   },
-  "flags": []
+  "columns": [
+    [
+      "contribution_m",
+      "Beitrag je Monat (EUR)"
+    ],
+    [
+      "net_total",
+      "Netto gesamt"
+    ],
+    [
+      "npv",
+      "Barwert"
+    ],
+    [
+      "breakeven_month",
+      "Break-even-Monat"
+    ],
+    [
+      "return_per_hour",
+      "Je Stunde"
+    ]
+  ],
+  "flags": [],
+  "vetoes": [],
+  "caps": [],
+  "note": "Faktoren Nutzen/Kosten: bear 0.5/1.25, base 1/1, bull 1.5/0.9; Zins 10 % je Jahr"
 }

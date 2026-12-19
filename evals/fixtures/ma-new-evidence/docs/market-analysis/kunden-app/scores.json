@@ -4,6 +4,7 @@
     "schema": 1,
     "generated": "python scripts/score_assessment.py score"
   },
+  "mode": "general",
   "scored_on": "2026-12-19",
   "total": 41.25,
   "verdict": "NO-GO",

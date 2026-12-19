@@ -66,7 +66,7 @@ def test_return_per_hour_needs_hours():
 
 @pytest.mark.parametrize("over", [
     {"upfront_cost": -1}, {"expected_value_m": "viel"}, {"horizon_months": 0},
-    {"horizon_months": True}, {"expected_value_m": float("inf")}, {"submodel": "saas"},
+    {"horizon_months": True}, {"expected_value_m": float("inf")}, {"submodel": "hardware"},
     {"scenarios": {"bear": {"value": 0.9}}}, {"scenarios": {"bear": {"cost": 1.0}}},
     {"scenarios": {"worst": {}}}, {"evidence": ["E1"]},
     {"scenarios": {"base": {"value": 2}}}, {"discount_rate_y": 0.02}, {"horizon_months": 61},

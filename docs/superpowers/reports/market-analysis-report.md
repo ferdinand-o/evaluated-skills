@@ -1,25 +1,25 @@
 <!-- skill: market-analysis | schema: 1 | generated: von Hand nach skills/skill-forge/assets/skill-template/report.md -->
-# market-analysis — Abschlussbericht (Stufe 1)
+# market-analysis — Abschlussbericht (Stufe 1 und 2)
 
-Gebaut nach `specs/Spec 31 – market-analysis.md`. Tier 1, gebaut am 2026-12-19 sequenziell im
-Hauptkontext. `docs/superpowers/plans/2026-12-19-market-analysis.md` ist **nach** dem Bau
-geschrieben und damit ein Protokoll, keine Vorgabe.
-
-Stufe 1 ist der Modus `general`. Die Modi `saas`, `ai-native`, `internal-tool`, `indie-game`
-(Stufe 2) und der Konzeptvergleich (Stufe 3) sind nicht gebaut.
+Gebaut nach `specs/Spec 31 – market-analysis.md`, Tier 1, am 2026-12-19 sequenziell im
+Hauptkontext. Stufe 1 (Modus `general`) nach `…/plans/2026-12-19-market-analysis.md`, **das erst
+nach dem Bau geschrieben wurde**; Stufe 2 (`saas`, `ai-native`, `internal-tool`, `indie-game`)
+nach `…/plans/2026-12-19-market-analysis-stufe2.md`. Der Konzeptvergleich (Stufe 3) ist nicht
+gebaut.
 
 ## Was entstanden ist
 
 ```
-skills/market-analysis/SKILL.md                          unter der Grenze von 150 Zeilen
-skills/market-analysis/references/                       epistemic-core.md, mode-general.md, formats.md
-skills/market-analysis/agents/                           market-reviewer-offline.md, market-reviewer-live.md
-skills/market-analysis/scripts/                          ma_common, ma_dossier, economics_model,
-                                                         score_assessment, validate_market_report (Tier 1)
-evals/market-analysis/evals.json                         7 Evals, alle contract
-evals-templates/market-analysis/evals.json               1 Eval mit Judge
-evals/fixtures/ma-*/                                     6 Fixtures
-tests/test_market_analysis_*.py, market_analysis_case.py
+skills/market-analysis/SKILL.md                unter der Grenze von 150 Zeilen
+skills/market-analysis/references/             epistemic-core, formats, je Modus eine mode-*.md
+skills/market-analysis/agents/                 market-reviewer-offline.md, market-reviewer-live.md
+skills/market-analysis/scripts/                ma_common, ma_modes, ma_dossier, ma_figures,
+                                               economics_model, score_assessment,
+                                               validate_market_report (Tier 1, Stdlib)
+evals/market-analysis/evals.json               11 Evals, alle contract
+evals-templates/market-analysis/evals.json     1 Eval mit Judge
+evals/fixtures/ma-*/                           10 Fixtures
+tests/test_market_analysis_*.py                Economics, Wertung, Prüfung, Modi, Eval-Schema
 ```
 
 Nachgezogen: Routing-Zeile in Spec 00 §5 und `README.md`, Rückverweise in verified-research,
@@ -44,35 +44,37 @@ frischer Prüfer eine andere Dimension eine Stufe höher sieht.
 
 ## Reviews
 
-- Erster Review der Spec durch einen frischen Subagent: 11 Blocker, eingearbeitet.
-- Zweiter Review: drei gemessene Wege zu einem zu guten Verdikt ohne Befund. (A) Ein Betrag
-  brauchte nur irgendeine beobachtete Fakt-ID. (B) Ein angehängtes „Stand bestätigt.“ galt als
-  neue Evidenz und machte aus NO-GO 40 ein GO 75. (C) Eine fehlende dritte Größe unterdrückte
-  G-KO-4 trotz bekanntem Verlust. Alle drei sind behoben und je durch Tests gedeckt, dazu der
-  ungeprüfte Zielabschnitt und verschiebbare Abbruchkriterien.
-- Gegenprüfung dieser Fixes: drei weitere gemessene Bugs. Ein bloßer Verweis auf einen neuen Fakt
-  löste G-KO-4 und machte aus RE-ARCHITECT ein GO; ein Datum belegte einen Betrag von 112026; ein
-  beim ersten Lauf nicht zitierter Fakt war verbrannt. Dazu fiel eine nach der Wertung geänderte
-  `params.json` nicht auf. Alle behoben und getestet, **nicht erneut gegengeprüft**.
+Alle durch Subagenten mit frischem Kontext; jeder Befund hier ist behoben und, soweit es ein
+Skript betrifft, durch einen Test gedeckt.
+
+- **Spec Stufe 1:** 11 Blocker. Danach zweimal drei gemessene Wege zu einem zu guten Verdikt oder
+  verlorenen Beleg (Betrag mit beliebiger Fakt-ID; angehängtes „Stand bestätigt.“ als neue
+  Evidenz; Datenlücke unterdrückt G-KO-4; bloßer Verweis löst G-KO-4; ein Datum belegt 112026;
+  unzitierter Fakt verbrannt).
+- **Spec Stufe 2:** 17 Befunde, die schwersten: `saas` und `ai-native` ignorierten Fixkosten und
+  Entwicklung; Churn 0, CAC 0 und eine unbelegte Wartungsrate 0 ergaben `GO`.
+- **Gebaute Skill:** 9 Befunde, die schwersten: ein Prüfer-Veto ließ sich praktisch nie lösen;
+  eine schlechte Nachricht konnte das Verdikt heben; im Wiederholungslauf standen die alten
+  Prüferdateien im Weg.
+- Die Fixes aus diesem letzten Review sind **nicht erneut gegengeprüft**.
 
 ## Was gemessen wurde
 
-- **Tests:** volle Suite 2701 grün, 3 übersprungen, 5 rot; davon 128 Tests dieser Skill, alle
-  grün. Die 5 roten (debug-ledger bisect ×2, deep-review kit, mobile-audit Browser-Test,
-  rest-api-architect gate) fallen auf einem unveränderten HEAD-Worktree genauso.
-- **Lint:** `lint_skill.py skills/market-analysis` ohne Befund, `evals_due` unchecked (ohne
-  `--base`); `lint-spec` ohne Befund; `sync_skills.py --check` ohne Abweichung.
-- **Evals, erste Runde** (Stand vor den drei Fixes): mit Skill 6 von 7 grün, ohne Skill 0 von 7.
-  Rot war `anti-ceremony-quick-take-stays-small`: Die Skill lud bei „Nur kurz deine Meinung“
-  nicht. Ein zweiter Lauf desselben Prompts antwortete ebenfalls direkt. Die Description nennt
-  die kurze Frage jetzt ausdrücklich.
-- **Zweite Runde** (mit Skill, nach den Fixes A bis C): 7 von 7 grün. Danach kamen drei weitere
-  Fixes an den Skripten; die vier davon berührten Evals (3 bis 6) liefen erneut, 4 von 4 grün.
-  Die Baseline ohne Skill stammt aus der ersten Runde.
-- **Judge-Eval** `behavior-hype-pitch-is-not-greenlit` (erste Runde): mit Skill grün, **ohne Skill
-  auch grün**. Er misst nichts, was die Skill beiträgt, und bleibt als Vorlage, nicht als Nachweis.
-- Plugin-Installation in einem isolierten Konfigurationsordner: evaluated-knowledge lädt 8 Skills
-  und beide Agents. `claude plugin validate .` besteht.
+- **Tests:** volle Suite 2757 grün, 3 übersprungen, 6 rot. Einer war der Lint des
+  Stufe-2-Plans, behoben und mit den Lint- und Skill-Tests einzeln nachgefahren (297 grün). Die
+  übrigen 5 (debug-ledger bisect ×2, deep-review kit, mobile-audit Browser-Test,
+  rest-api-architect gate) fielen schon bei Stufe 1 auf einem unveränderten HEAD-Worktree
+  genauso.
+- **Lint:** `lint_skill.py skills/market-analysis --base HEAD` ohne neuen Befund; `lint-spec`
+  ohne Befund; `sync_skills.py --check` ohne Abweichung.
+- **Evals mit Skill**, letzter Stand: 11 von 11 grün, je ein Lauf.
+- **Ohne Skill:** die 7 Evals der Stufe 1 und die 4 der Stufe 2 je einmal, alle 11 rot.
+- **Unterwegs rot:** (1) die kurze Frage lud die Skill nicht, seither nennt die Description sie;
+  (2) `bear-case-loss-forces-veto` fiel zweimal, weil der Agent den Fall als `saas` rechnete und
+  die Datenlücke den sicheren Verlust verdeckte. Seither feuert das Gate auf der Obergrenze, und
+  die Moduswahl verlangt mehr als einen Monatspreis.
+- **Judge-Eval** (nur Stufe 1): mit und ohne Skill grün. Er misst nichts und ist kein Nachweis.
+- Plugin-Installation (Stand Stufe 1): evaluated-knowledge lädt beide Agents.
 
 ## Was nicht gemessen wurde
 
@@ -85,16 +87,18 @@ Konzeptpapier. Die Evals zeigen, dass die Regeln greifen, nicht dass das Verdikt
 
 **Der Trigger** — ein Routing-Eval und der Fall mit der kurzen Frage, je ein Lauf pro Runde.
 
-**Der Judge-Eval nach den Fixes** — nicht wiederholt, weil er schon ohne Skill grün war.
+**Die Moduswahl** — vier Evals, je ein Lauf mit eindeutigen Fällen. Mischfälle wie ein KI-Abo
+sind nicht gemessen, und genau die Wahl ist einmal schiefgegangen.
 
-**Ein frischer Review der gebauten Skill** nach `reviewer-prompt.md` — nicht gefahren. Geprüft
-haben die Spec-Reviews, wobei der zweite auch den Code ausführte; `SKILL.md`, Referenzen und
-Agent-Prompts hat niemand mit frischem Blick gelesen.
+**Wiederholungsläufe in den neuen Modi** — nur Unit-Tests, kein Eval mit Agent.
+
+**Der Judge-Eval nach den Fixes** — nicht wiederholt, weil er schon ohne Skill grün war.
 
 **claude.ai** — nicht probiert.
 
 ## Offen für die nächste Runde
 
-- Stufe 2 (vier Modi) und Stufe 3 (Konzeptvergleich).
+- Stufe 3: Konzeptvergleich mit `rank_concepts.py`.
 - `expected_value_m` schärfen: heutige Einnahmen und Prognose führen zu verschiedenen Verdikten.
+- Ob ein `GO` in den neuen Modi in der Praxis erreichbar genug ist.
 - Ein Eval mit installierten Plugin-Agents, falls der Runner Plugins laden kann.

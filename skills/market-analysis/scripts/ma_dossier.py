@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 
 import ma_common as common
+import ma_modes
 
 KINDS = ("observed", "claim", "assumption")
 DIMENSION_KEYS = ("D1", "D2", "D3", "D4", "D5", "D6")
@@ -78,6 +79,8 @@ def check_dossier(dossier: dict) -> list[str]:
     findings = []
     if dossier.get("research") not in ("offline", "live"):
         findings.append("research muss offline oder live sein")
+    if dossier.get("mode", "general") not in ma_modes.MODES:
+        findings.append(f"mode muss eines von {', '.join(ma_modes.MODES)} sein")
     if not str(dossier.get("subject", "")).strip():
         findings.append("subject fehlt")
     texts = [("subject", str(dossier.get("subject", "")))]

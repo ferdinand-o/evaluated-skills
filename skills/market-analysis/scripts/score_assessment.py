@@ -18,15 +18,10 @@ from pathlib import Path
 import economics_model
 import ma_common as common
 import ma_dossier
+import ma_figures
+import ma_modes
 
-WEIGHTS = {"D1": 20, "D2": 20, "D3": 15, "D4": 20, "D5": 15, "D6": 10}
-LABELS = {"D1": "Problem und Nachfrage", "D2": "Strategie und Differenzierung", "D3": "Distribution",
-          "D4": "Tragfähigkeit", "D5": "Ausführungsrisiko", "D6": "Falsifizierbarkeit und Timing"}
 ANCHORS = (0, 25, 50, 75, 100)
-VETOES = {"G-KO-1": "Engpass unbelegt oder fiktiv", "G-KO-2": "Strategisch inkohärent",
-          "G-KO-3": "Kein Distributionsweg", "G-KO-4": "Bear-Case nicht tragfähig",
-          "G-KO-5": "Irreversibler Rechts-, Compliance- oder Reputationsschaden"}
-HARD_VETOES = {"G-KO-1", "G-KO-5"}
 RANK = {"NO-GO": 0, "RE-ARCHITECT": 1, "VALIDATE-FIRST": 2, "GO": 3}
 HYPOTHESES = {"H1": "Tragfähiger Fall", "H2": "Nischen- oder Hobby-Plateau", "H3": "Strukturelles Scheitern"}
 GO_FROM, VALIDATE_FROM = 70, 50
@@ -65,12 +60,12 @@ def merge(audit: dict, redteam: dict) -> dict:
             "sources": _objects(audit.get("sources", []), "sources") + _objects(redteam.get("sources", []), "sources")}
 
 
-def _dimensions(assessment: dict, facts: dict, findings: list) -> dict:
+def _dimensions(assessment: dict, facts: dict, mode: ma_modes.Mode, findings: list) -> dict:
     given = assessment.get("dimensions")
-    if not isinstance(given, dict) or set(given) != set(WEIGHTS):
+    if not isinstance(given, dict) or set(given) != set(mode.weights):
         raise common.InputError("assessment.json: dimensions braucht genau D1 bis D6")
     out = {}
-    for key, weight in WEIGHTS.items():
+    for key, weight in mode.weights.items():
         entry = given[key]
         if not isinstance(entry, dict) or type(entry.get("anchor")) is not int or entry["anchor"] not in ANCHORS:
             raise common.InputError(f"assessment.json: {key}.anchor muss 0, 25, 50, 75 oder 100 sein")
@@ -88,11 +83,12 @@ def _dimensions(assessment: dict, facts: dict, findings: list) -> dict:
     return out
 
 
-def _vetoes(assessment: dict, facts: dict, economics: dict, findings: list) -> list[dict]:
+def _vetoes(assessment: dict, facts: dict, economics: dict, mode: ma_modes.Mode, findings: list) -> list[dict]:
     out = {}
     for veto in _objects(assessment.get("vetoes", []), "vetoes"):
-        if veto.get("id") not in VETOES:
-            raise common.InputError(f"assessment.json: unbekanntes Veto {veto.get('id')!r}")
+        if veto.get("id") not in mode.vetoes:
+            raise common.InputError(f"assessment.json: unbekanntes Veto {veto.get('id')!r}; "
+                                    f"dieser Modus kennt {', '.join(mode.vetoes)}")
         evidence = _ids(veto.get("evidence", []), "vetoes.evidence")
         if any(e not in facts for e in evidence):
             findings.append(f"{veto['id']}: unbekannte Fakt-ID")
@@ -100,9 +96,10 @@ def _vetoes(assessment: dict, facts: dict, economics: dict, findings: list) -> l
             findings.append(f"{veto['id']}: ohne Begründung")
         out[veto["id"]] = {"id": veto["id"], "evidence": evidence, "reason": str(veto.get("reason", "")),
                            "source": "review"}
-    if "negative_bear_contribution" in economics["flags"]:
-        out["G-KO-4"] = {"id": "G-KO-4", "evidence": [], "source": "economics",
-                         "reason": "Monatsbeitrag im Bear-Case ist nicht positiv."}
+    if economics["vetoes"] and mode.economic_veto:
+        out[mode.economic_veto] = {"id": mode.economic_veto, "evidence": [], "source": "economics",
+                                   "reviewed": mode.economic_veto in out,
+                                   "reason": " ".join(economics["vetoes"])}
     return [out[k] for k in sorted(out)]
 
 
@@ -127,7 +124,7 @@ def _ach(assessment: dict, facts: dict, findings: list) -> dict:
     return {"inconsistent": inconsistent, "leader": leader, "dropped": dropped, "diagnostic": len(groups)}
 
 
-def _kill_criteria(assessment: dict, today: datetime.date, findings: list) -> list[dict]:
+def _kill_criteria(assessment: dict, mode_name: str, today: datetime.date, findings: list) -> list[dict]:
     causes = _objects(assessment.get("premortem", []), "premortem")
     if len(causes) < 3 or not all(str(c.get("cause", "")).strip() for c in causes):
         findings.append("Pre-Mortem: verlangt sind mindestens 3 Ursachen mit Text")
@@ -151,7 +148,16 @@ def _kill_criteria(assessment: dict, today: datetime.date, findings: list) -> li
     for number in (1, 2, 3):
         if number not in [k["cause"] for k in out]:
             findings.append(f"Pre-Mortem-Ursache {number} hat kein Abbruchkriterium")
+    if mode_name == "internal-tool" and not any(_revisit(k["by"], today) for k in out):
+        findings.append("Abbruchkriterien: internal-tool braucht eines 6 bis 12 Monate nach der Wertung")
     return out
+
+
+def _revisit(by: str, today: datetime.date) -> bool:
+    try:
+        return 180 <= (datetime.date.fromisoformat(by) - today).days <= 366
+    except ValueError:
+        return False
 
 
 def _reference_class(assessment: dict, findings: list) -> dict:
@@ -166,7 +172,8 @@ def _previous_state(previous: dict) -> dict:
     try:
         if previous["_meta"]["schema"] != SCHEMA:
             raise common.InputError(f"scores.json: schema {SCHEMA} erwartet, {previous['_meta']['schema']} gefunden")
-        return {"anchors": {k: previous["dimensions"][k]["anchor"] for k in WEIGHTS},
+        return {"mode": previous.get("mode", "general"),
+                "anchors": {k: previous["dimensions"][k]["anchor"] for k in ma_modes.KEYS},
                 "vetoes": {v["id"]: v for v in previous["vetoes"]},
                 "rank": RANK[previous["verdict"]], "verdict": previous["verdict"],
                 "kill_criteria": previous["kill_criteria"],
@@ -198,32 +205,35 @@ def _same_criteria(old: list, new: list) -> bool:
     return sorted(map(key, old)) == sorted(map(key, new))
 
 
-# Richtung, in der eine Änderung das Ergebnis verbessert.
-FAVOURABLE = {"upfront_cost": -1, "recurring_cost_m": -1, "expected_value_m": 1, "horizon_months": 1}
-
-
 def _inputs(params: dict) -> dict:
+    """Jede Eingabe des Submodells mit Wert (Vorgabe, wenn weggelassen) und Beleg."""
+    _, model = economics_model.model_of(params)
     backing = params.get("evidence") or {}
-    return {k: [params.get(k), backing.get(k)] for k in FAVOURABLE}
+    return {k: [model.defaults.get(k) if params.get(k) is None else params[k], backing.get(k)]
+            for k in model.fields}
 
 
-def _better(field: str, value, old) -> bool:
+def _better(direction: int, value, old) -> bool:
     """Ein weggelassener Wert zählt mit: Er nimmt dem Ergebnis, was gegen das Vorhaben sprach."""
     if old is None or value == old:
         return False
-    return value is None or (value - old) * FAVOURABLE[field] > 0
+    # Richtung 0: nicht monoton, jede Änderung kann nützen.
+    return value is None or direction == 0 or (value - old) * direction > 0
 
 
 def _unbacked_amounts(old: dict, params: dict, new: set) -> dict:
+    fields = economics_model.model_of(params)[1].fields
     return {field: old[field] for field, (value, fact_id) in _inputs(params).items()
-            if field in old and _better(field, value, old[field][0]) and fact_id not in new}
+            if field in old and _better(fields[field], value, old[field][0]) and fact_id not in new}
 
 
 def effective_params(params: dict, held: dict) -> dict:
     """params.json mit den festgehaltenen Werten; ein festgehaltener Wert verbessert nie."""
+    _, model = economics_model.model_of(params)
     out = {**params, "evidence": dict(params.get("evidence") or {})}
     for field, (value, fact_id) in (held.get("amounts") or {}).items():
-        if field in FAVOURABLE and _better(field, out.get(field), value):
+        current = model.defaults.get(field) if out.get(field) is None else out[field]
+        if field in model.fields and _better(model.fields[field], current, value):
             out[field] = value
             out["evidence"].pop(field, None)
             if fact_id:
@@ -239,7 +249,7 @@ def _hold_anchors(dimensions: dict, held: dict) -> None:
 
 
 def _against_previous(state: dict, assessment: dict, new: set, facts: dict, dimensions: dict,
-                      vetoes: list, params: dict) -> tuple[dict, set[str]]:
+                      vetoes: list, params: dict, mode: ma_modes.Mode) -> tuple[dict, set[str]]:
     """Was ohne passenden neuen Beleg beim alten Stand bleibt."""
     held = {"anchors": {}, "vetoes": [], "notes": []}
     cited = set()
@@ -255,19 +265,55 @@ def _against_previous(state: dict, assessment: dict, new: set, facts: dict, dime
     resolved = {r.get("id"): _ids(r.get("evidence", []), "resolved.evidence")
                 for r in _objects(assessment.get("resolved", []), "resolved")}
     # Nur ein geänderter Betrag mit neuem Beleg trägt etwas; ein Verweis allein nicht.
-    changed = {field: fact_id for field, (value, fact_id) in _inputs(params).items()
-               if [value, fact_id] != state["inputs"].get(field) and fact_id in new}
+    fields = economics_model.model_of(params)[1].fields
+    changed = {}
+    for field, (value, fact_id) in _inputs(params).items():
+        old = state["inputs"].get(field, [None])[0]
+        if fact_id in new and value is not None and (old is None or _better(fields[field], value, old)):
+            changed[field] = fact_id
     cited |= set(changed.values())
-    contribution = {"recurring_cost_m", "expected_value_m"} & set(changed)
+    gating = set(economics_model.model_of(params)[1].gate_inputs) & set(changed)
     for gone in sorted(set(state["vetoes"]) - {v["id"] for v in vetoes}):
         backing = new & set(resolved.get(gone, []))
-        # G-KO-4 kommt aus der Rechnung: Ein neu belegter Betrag löst es ebenso.
-        if ma_dossier.supports(facts, backing, "D" + gone[-1]) or (gone == "G-KO-4" and contribution):
+        # Ein Veto aus der Rechnung löst sich auch über neu belegte Eingaben.
+        old = state["vetoes"][gone]
+        recomputed = (gone == mode.economic_veto and old.get("source") == "economics"
+                      and not old.get("reviewed") and gating)
+        if recomputed or (gone in mode.vetoes and ma_dossier.supports(facts, backing, mode.vetoes[gone][1])):
             cited |= backing
         else:
-            held["vetoes"].append({**state["vetoes"][gone], "source": "previous"})
+            held["vetoes"].append(dict(old))
             held["notes"].append(f"{gone} bleibt: kein neuer beobachteter Fakt, der es auflöst")
     return held, cited
+
+
+def economics_for(params: dict, facts: dict) -> dict:
+    """Die Rechnung; unbelegt ist darin jeder Betrag ohne beobachteten Fakt."""
+    out = economics_model.compute(params)
+    backing = params.get("evidence") or {}
+    weak = {k for k in economics_model.model_of(params)[1].amounts
+            if params.get(k) is not None and facts.get(backing.get(k), {}).get("kind") != "observed"}
+    out["assumed"] = sorted(set(out["assumed"]) | weak)
+    return out
+
+
+# Ein längerer Zeitraum schönt jede Rechnung; darüber braucht er einen beobachteten Fakt.
+PERIOD_MAX = {"horizon_months": 36, "years": 5}
+
+
+def _check_reasons(dossier: dict, params: dict, economics: dict, dimensions: dict, vetoes: list,
+                   findings: list) -> None:
+    """Schon hier, nicht erst im Berichtsprüfer: Eine Korrektur nach dem ersten score gälte sonst
+    als Änderung gegenüber einem früheren Stand."""
+    backed = ma_figures.backed_values(dossier, params, economics)
+    reasons = [(key, d["reason"]) for key, d in dimensions.items()]
+    reasons += [(veto["id"], veto["reason"]) for veto in vetoes if veto["source"] == "review"]
+    for where, reason in reasons:
+        for figure in ma_figures.unbacked_figures(ma_figures.URL.sub("", reason), backed):
+            findings.append(f"{where}: unbelegte Zahl „{figure}“ in der Begründung")
+        hit = ma_dossier.HYPE.search(reason)
+        if hit:
+            findings.append(f"{where}: Werbewort „{hit.group(0)}“ in der Begründung")
 
 
 def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: dict | None,
@@ -276,13 +322,21 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
     findings = [f"Faktenakte: {f}" for f in ma_dossier.check_dossier(dossier)]
     facts = ma_dossier.facts_by_id(dossier)
     assessment = merge(audit, redteam)
+    mode_name = dossier.get("mode", "general")
+    mode = ma_modes.get(mode_name)
+    submodel, model = economics_model.model_of(params)
+    if submodel != mode_name:
+        findings.append(f"params.json: submodel {submodel} passt nicht zum Modus {mode_name} der Akte")
     for field, fact_id in (params.get("evidence") or {}).items():
         if fact_id not in facts:
             findings.append(f"params.json: {field} verweist auf unbekannte Fakt-ID {fact_id}")
-        elif field in economics_model.AMOUNTS and params.get(field) is not None:
+        elif field in model.amounts and params.get(field) is not None:
             if params[field] not in ma_dossier.numbers_in(facts[fact_id]["text"]):
                 findings.append(f"params.json: {field} {params[field]} steht nicht im zitierten Fakt {fact_id}")
     state = _previous_state(previous) if previous else None
+    if state and state["mode"] != mode_name:
+        findings.append(f"Modus gewechselt: scores.json ist {state['mode']}, jetzt {mode_name}")
+        state = None
     new: set[str] = set()
     amounts: dict = {}
     if state:
@@ -291,17 +345,18 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
         held = {"amounts": amounts}
     held = held or {}
     params = effective_params(params, held)
-    economics = economics_model.compute(params)
+    economics = economics_for(params, facts)
     backing = params["evidence"]
-    dimensions = _dimensions(assessment, facts, findings)
-    vetoes = _vetoes(assessment, facts, economics, findings)
+    dimensions = _dimensions(assessment, facts, mode, findings)
+    vetoes = _vetoes(assessment, facts, economics, mode, findings)
+    _check_reasons(dossier, params, economics, dimensions, vetoes, findings)
     ach = _ach(assessment, facts, findings)
-    criteria = _kill_criteria(assessment, today, findings)
+    criteria = _kill_criteria(assessment, mode_name, today, findings)
     reference = _reference_class(assessment, findings)
 
     cited: set[str] = set()
     if state:
-        held, cited = _against_previous(state, assessment, new, facts, dimensions, vetoes, params)
+        held, cited = _against_previous(state, assessment, new, facts, dimensions, vetoes, params, mode)
         held["amounts"] = amounts
         held["notes"] += [f"{field} bleibt {value}: kein neuer beobachteter Fakt, der den besseren Wert trägt"
                           for field, (value, _) in amounts.items()]
@@ -314,8 +369,8 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
     uncapped = "GO" if total >= GO_FROM else "VALIDATE-FIRST" if total >= VALIDATE_FROM else "NO-GO"
     if vetoes:
         # Ein Veto deckelt nur: Es darf ein schwaches Konzept nie besser stellen.
-        ceiling = "NO-GO" if HARD_VETOES & {v["id"] for v in vetoes} else "RE-ARCHITECT"
-        uncapped = min(uncapped, ceiling, key=RANK.get)
+        hard = any(mode.vetoes.get(v["id"], ("", "", False))[2] for v in vetoes)
+        uncapped = min(uncapped, "NO-GO" if hard else "RE-ARCHITECT", key=RANK.get)
     caps = []
     if uncapped == "GO":
         if not ma_dossier.supports(facts, dimensions["D1"]["evidence"], "D1"):
@@ -328,20 +383,21 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
         if economics["status"] != "ok":
             caps.append("Ökonomie mit Datenlücke")
         else:
-            base = economics["scenarios"]["base"]
-            unbacked = [k for k in economics_model.AMOUNTS
-                        if facts.get(backing.get(k), {}).get("kind") != "observed"]
+            unbacked = [k for k in model.observed if facts.get(backing.get(k), {}).get("kind") != "observed"]
             if unbacked:
                 caps.append(f"Nicht als beobachtet belegt: {', '.join(unbacked)}")
-            if base["breakeven_month"] is None:
-                caps.append("Base-Case zahlt sich im Zeitraum nicht zurück")
-            elif base["npv"] <= 0:
-                caps.append("Barwert im Base-Case nicht positiv")
+            caps += economics["caps"]
+        for field, limit in PERIOD_MAX.items():
+            period = params.get(field) if field in model.fields else None
+            if period is not None and period > limit and facts.get(backing.get(field), {}).get("kind") != "observed":
+                caps.append(f"{field} über {limit} nicht beobachtet belegt")
     verdict = "VALIDATE-FIRST" if caps else uncapped
 
     if state:
-        diagnostic = {r["evidence"] for r in assessment["ach"] if len({r.get(h) for h in HYPOTHESES}) > 1}
-        if RANK[verdict] > state["rank"] and not (cited | (new & diagnostic)):
+        # Ein Beleg trägt ein besseres Verdikt nur, wenn er für das Vorhaben spricht.
+        favourable = {r["evidence"] for r in assessment["ach"]
+                      if r.get("H1") != "I" and "I" in (r.get("H2"), r.get("H3"))}
+        if RANK[verdict] > state["rank"] and not (cited | (new & favourable)):
             held["verdict"] = state["verdict"]
             held["notes"].append("Verdikt bleibt: kein neuer Beleg trägt die Änderung")
         if not new and not _same_criteria(state["kill_criteria"], criteria):
@@ -364,7 +420,7 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
         unused = new - used
 
     result = {
-        "scored_on": today.isoformat(), "total": total,
+        "mode": mode_name, "scored_on": today.isoformat(), "total": total,
         "verdict": verdict, "verdict_uncapped": uncapped, "caps": caps,
         "dimensions": dimensions, "vetoes": vetoes, "ach": ach, "kill_criteria": criteria,
         "reference_class": reference, "held": held,
@@ -374,14 +430,23 @@ def evaluate(dossier: dict, audit: dict, redteam: dict, params: dict, previous: 
     return result, findings
 
 
+def _figure(key: str, value) -> str:
+    if value is None:
+        return "keiner" if key in ("breakeven_month", "crossover_year") else "–"
+    return f"{value:.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else str(value)
+
+
 def _cell(text) -> str:
     return " ".join(str(text).split()).replace("|", "/")
 
 
 def block(result: dict, economics: dict) -> str:
     """Der Zahlenblock, zeichengleich aus scores.json und dem Rechenergebnis."""
+    mode = ma_modes.get(result["mode"])
     lines = [BEGIN, "## Urteil", "",
              f"**{result['verdict']}** · {result['total']} von 100 Punkten"]
+    if result["mode"] != "general":
+        lines.append(f"Modus: {result['mode']}.")
     if result["caps"]:
         lines.append(f"Gedeckelt von {result['verdict_uncapped']}: {'; '.join(result['caps'])}.")
     lines += [f"Gegenüber dem früheren Stand: {note}." for note in result["held"].get("notes", [])]
@@ -393,26 +458,23 @@ def block(result: dict, economics: dict) -> str:
               "| --- | --- | --- | --- | --- |"]
     for key, d in result["dimensions"].items():
         cut = f" (angegeben {d['stated']})" if d["stated"] != d["anchor"] else ""
-        lines.append(f"| {key} {LABELS[key]} | {d['anchor']}{cut} | {d['points']:g}/{d['weight']} | "
+        lines.append(f"| {key} {mode.labels[key]} | {d['anchor']}{cut} | {d['points']:g}/{d['weight']} | "
                      f"{', '.join(d['evidence']) or '–'} | {_cell(d['reason'])} |")
     lines += ["", "## K.-o.-Kriterien", ""]
-    lines += [f"- **{v['id']}** {VETOES[v['id']]}: {_cell(v['reason'])}" for v in result["vetoes"]] or ["- keines ausgelöst"]
+    lines += [f"- **{v['id']}** {mode.vetoes[v['id']][0]}: {_cell(v['reason'])}" for v in result["vetoes"]] or ["- keines ausgelöst"]
     lines += ["", "## Ökonomie", ""]
     if economics["status"] == "ok":
-        currency = economics["currency"]
-        lines += [f"| Szenario | Beitrag je Monat ({currency}) | Netto gesamt | Barwert | Break-even-Monat | Je Stunde |",
-                  "| --- | --- | --- | --- | --- | --- |"]
+        columns = economics["columns"]
+        lines += ["| Szenario | " + " | ".join(title for _, title in columns) + " |",
+                  "| --- |" + " --- |" * len(columns)]
         for name in ("bear", "base", "bull"):
-            s = economics["scenarios"][name]
-            lines.append(f"| {name} | {s['contribution_m']:g} | {s['net_total']:g} | {s['npv']:g} | "
-                         f"{s['breakeven_month'] or 'keiner'} | "
-                         f"{'–' if s['return_per_hour'] is None else format(s['return_per_hour'], 'g')} |")
+            row = economics["scenarios"][name]
+            lines.append(f"| {name} | " + " | ".join(_figure(key, row[key]) for key, _ in columns) + " |")
     else:
         lines.append(f"Nicht gerechnet, es fehlt: {', '.join(economics['missing'])}.")
-    a = economics["assumptions"]
-    lines += ["", "Faktoren Nutzen/Kosten: " + ", ".join(
-        f"{n} {a[n]['value']:g}/{a[n]['cost']:g}" for n in ("bear", "base", "bull"))
-        + f"; Zins {a['discount_rate_y'] * 100:g} % je Jahr."]
+    lines += ["", economics["note"] + "."]
+    if economics["flags"]:
+        lines.append(f"Flags: {', '.join(economics['flags'])}.")
     if economics["assumed"]:
         lines.append(f"{UNVERIFIED} ohne Beleg: {', '.join(economics['assumed'])}.")
     ach = result["ach"]
@@ -456,21 +518,24 @@ def recompute(folder: Path, scores: dict) -> tuple[dict, dict, list[str]]:
     """Ergebnis und Ökonomie neu aus den Eingaben, zum Datum der abgelegten Wertung."""
     params = common.load_json(folder / "params.json")
     held = scores.get("held")
-    result, findings = evaluate(*inputs(folder), params, None, stored_date(scores),
+    dossier, audit, redteam = inputs(folder)
+    result, findings = evaluate(dossier, audit, redteam, params, None, stored_date(scores),
                                 held if isinstance(held, dict) else None)
-    return result, economics_model.compute(effective_params(params, result["held"])), findings
+    economics = economics_for(effective_params(params, result["held"]), ma_dossier.facts_by_id(dossier))
+    return result, economics, findings
 
 
 def score_folder(folder: Path) -> int:
     target = folder / "scores.json"
     previous = common.load_json(target) if target.exists() else None
     params = common.load_json(folder / "params.json")
-    result, findings = evaluate(*inputs(folder), params, previous, datetime.date.today())
+    dossier, audit, redteam = inputs(folder)
+    result, findings = evaluate(dossier, audit, redteam, params, previous, datetime.date.today())
     if findings:
         print("Nicht gewertet, scores.json bleibt unverändert:", *findings, sep="\n- ")
         return common.EXIT_FAIL
     common.write_json(folder / "economics.json",
-                      economics_model.compute(effective_params(params, result["held"])),
+                      economics_for(effective_params(params, result["held"]), ma_dossier.facts_by_id(dossier)),
                       "python scripts/score_assessment.py score")
     common.write_json(target, result, "python scripts/score_assessment.py score")
     print(f"scores.json: {result['verdict']}, {result['total']} Punkte")
