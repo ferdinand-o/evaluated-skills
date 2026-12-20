@@ -187,7 +187,7 @@ mit „laut fix-task-<prüfpunkt>-<runde> behoben“ kennzeichnen.
 ### Fix-Pfad nach einem Prüfpunkt
 
 Bringt ein Prüfpunkt Funde, schreibt `fix-task --verdicts <lauf>/findings.json` eine
-Task-Datei (Allowlist: die Dateien der Funde; Akzeptanz: je Fund behoben und mit Test belegt).
+Task-Datei (Allowlist: die Dateien der Funde und die Testdateien der betroffenen Tasks; Akzeptanz: je Fund behoben und mit Test belegt).
 Ein Agent arbeitet sie in einem frischen Worktree vom integrierten Stand ab, mit dem höchsten
 Modell der betroffenen Tasks; `fix-task.md` wird gleich nach
 `.skills/cache/tasks/fix-task-<prüfpunkt>-<runde>.md` kopiert, weil die nächste Runde sie
@@ -211,7 +211,8 @@ Nachprüfung `--run none`, und die Übergabe sagt es. Dann `checkpoint mark` je 
 Lauf des Prüfpunkts mit `<vor-fix>`, dann die Nachprüfung mit ihrem Ende, damit `runs`
 den ganzen Bereich für die Abdeckungskette am finalen Prüfpunkt deckt. Höchstens zwei
 Fix-Runden je Prüfpunkt, dann Eskalation an den Nutzer. Die Allowlist umfasst `path` und `related` jedes Funds (`findings.json` und die Liste
-von `/code-review` tragen nur `file`). deep-review hat keine Grenze von Verifikationen und
+von `/code-review` tragen nur `file`), dazu die Testdateien der Tasks in `gate.json`, deren
+`files` die Funde berühren — ohne sie ist der verlangte rote Test nicht schreibbar. deep-review hat keine Grenze von Verifikationen und
 keinen Status `offen`: `merge` vereinigt alle Funde in `findings.json`, und jeder zählt.
 `fix-task` liest daneben die JSON-Liste von `/code-review` und `verdicts.jsonl` (nur
 `bestätigt`/`plausibel`).
@@ -256,7 +257,8 @@ Log. Hinweise ändern das Verdikt nicht. Spec 24 nannte „das Lesen des Logs du
 `subagent-dev verify`" Out of scope; hier liest `verify` es nur als Hinweis.
 
 Nach einem `pass` prüft ein Haiku-Agent nach `references/contract-check.md` mit Task-Datei,
-Diff und `verify`-Ergebnis, was das Skript nicht kann: je Step `erledigt` oder `fehlt`, und
+Diff, Commits und `verify`-Ergebnis, was das Skript nicht kann: je Step `erledigt`, `fehlt` oder
+`nicht prüfbar` (reine Ausführungs-Steps; löst keine Fix-Runde aus), und
 Änderungen ohne Bezug zu einem Step. Er schreibt `contract-task-<N>.md`; das Ergebnis heißt
 „Vertrag geprüft", nie „reviewed". Der Nutzer kann die Vertragsprüfung abschalten.
 

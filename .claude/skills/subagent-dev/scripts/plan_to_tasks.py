@@ -2062,12 +2062,30 @@ def _fix_criterion(triage, row: dict, raw: dict, finding: dict) -> str:
     return f"Jetzt beheben — {where}: roter Test, dann behoben{suffix}"
 
 
+def _affected_test_files(gate: dict, paths: list[str]) -> list[str]:
+    """Testdateien der Tasks aus `gate.json`, deren Dateien die Funde berühren: Ohne sie ist
+    der verlangte rote Test nicht schreibbar. Einträge, die `_repo_path` ablehnt (Ordner,
+    Muster), bleiben draußen — eine Allowlist nennt Dateien."""
+    found, root = [], _fix_root()
+    for task in gate.get("tasks", []):
+        files = task.get("files", [])
+        if not any(_paths_overlap(own, p) for own in files for p in paths):
+            continue
+        for entry in filter(_is_test_path, files):
+            try:
+                found.append(_repo_path(entry, "gate.json: `files`", root))
+            except PlanParseError:
+                continue
+    return [f for f in dict.fromkeys(found) if f not in paths]
+
+
 def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accept=(), decline=()) -> Path:
     """Ordnet die Funde aus `findings.json` (deep-review), `verdicts.jsonl` oder der
     `/code-review`-Liste ein (`triage.py`, Spec 30 Teil D), schreibt `triage.json` und, wenn
     es Funde der Klassen „jetzt beheben“ oder „Beleg zuerst“ gibt, `fix-task.md` nach `out_dir`.
 
-    Allowlist aus `path` und `related` dieser Funde, Akzeptanz je Fund nach Klasse, Modell das
+    Allowlist aus `path` und `related` dieser Funde und den Testdateien der betroffenen Tasks,
+    Akzeptanz je Fund nach Klasse, Modell das
     höchste der Tasks aus `gate.json`, deren Dateien die Funde berühren (sonst `opus`).
     `accept` und `decline` sind Nummern von Funden; sie gelten ab diesem Aufruf für die `id`.
     Ohne Fund für die Fix-Task ist das ein `PlanParseError` mit der Zahl je Klasse;
@@ -2114,6 +2132,8 @@ def fix_task_from_verdicts(verdicts_path: Path | str, out_dir: Path | str, accep
            if t.get("model") in MODELS and any(_paths_overlap(f, p) for f in t.get("files", []) for p in paths)]
     # MODELS steht stärkstes Modell zuerst — min ist das höchste.
     model = (min(hit, key=MODELS.index), "höchstes Modell der betroffenen Tasks") if hit else ("opus", "keine betroffene Task in gate.json")
+    # Erst nach der Modellwahl: Eine geteilte Testdatei hebt das Modell nicht an.
+    paths += _affected_test_files(gate, paths)
     task = PlanTask(
         id=0, title="Funde des Prüfpunkts beheben", files=[FileRef(raw=p, path=p) for p in paths],
         files_unknown=False, consumes="", produces="", interfaces_unknown=False, steps=[],

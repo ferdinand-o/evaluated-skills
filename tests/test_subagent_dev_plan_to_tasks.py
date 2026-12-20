@@ -2178,6 +2178,25 @@ def test_fix_task_model_is_highest_of_affected_tasks_and_command(tmp_path):
     assert _fix_cli(verdicts, out) == 0
 
 
+def test_fix_task_allows_test_files_of_affected_tasks(tmp_path, monkeypatch):
+    """Ohne die Testdatei der betroffenen Task ist der verlangte rote Test nicht schreibbar.
+    Ordner und Muster aus `gate.json` kommen nicht mit, fremde Tasks auch nicht, und die
+    Testdatei hebt das Modell nicht an."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "tests" / "data").mkdir(parents=True)
+    out = tmp_path / "tasks"
+    out.mkdir()
+    (out / "gate.json").write_text(json.dumps({"tasks": [
+        {"id": 1, "files": ["src/a.py", "./tests/test_a.py", "tests/", "tests/data", "tests/test_*.py", "docs/a.md"],
+         "model": "sonnet"},
+        {"id": 2, "files": ["src/b.py", "tests/test_b.py"], "model": "sonnet"},
+        {"id": 3, "files": ["tests/test_a.py"], "model": "opus"}]}), encoding="utf-8")
+    verdicts = _write_rows(tmp_path / "v.jsonl", [_verdict("F1", "src/a.py", "bestätigt")])
+    block = ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))
+    assert block["allowlist"] == ["src/a.py", "tests/test_a.py"]
+    assert block["model"] == "sonnet"
+
+
 def test_fix_task_without_actionable_findings_writes_nothing(tmp_path):
     verdicts = tmp_path / "v.jsonl"
     verdicts.write_text(json.dumps(_verdict("F3", "src/c.py", "widerlegt")) + "\n", encoding="utf-8")
