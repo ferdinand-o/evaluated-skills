@@ -2197,6 +2197,26 @@ def test_fix_task_allows_test_files_of_affected_tasks(tmp_path, monkeypatch):
     assert block["model"] == "sonnet"
 
 
+def test_fix_task_test_files_need_the_same_path_or_folder(tmp_path, monkeypatch):
+    """`util.py` in der Wurzel ist nicht `pkg/util.py`: Ein Suffix-Treffer gibt keine
+    Schreibrechte auf fremde Tests; ein Ordner oder Muster der Task deckt weiter ab."""
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "tasks"
+    out.mkdir()
+    (out / "gate.json").write_text(json.dumps({"tasks": [
+        {"id": 1, "files": ["pkg/util.py", "pkg/tests/test_util.py"], "model": "sonnet"},
+        {"id": 2, "files": ["src/", "tests/test_src.py"], "model": "sonnet"},
+        {"id": 3, "files": ["lib/*.py", "tests/test_lib.py"], "model": "sonnet"}]}), encoding="utf-8")
+
+    def allowlist(path):
+        verdicts = _write_rows(tmp_path / "v.jsonl", [_verdict("F1", path, "bestätigt")])
+        return ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))["allowlist"]
+
+    assert allowlist("util.py") == ["util.py"]
+    assert allowlist("src/a.py") == ["src/a.py", "tests/test_src.py"]
+    assert allowlist("lib/b.py") == ["lib/b.py", "tests/test_lib.py"]
+
+
 def test_fix_task_without_actionable_findings_writes_nothing(tmp_path):
     verdicts = tmp_path / "v.jsonl"
     verdicts.write_text(json.dumps(_verdict("F3", "src/c.py", "widerlegt")) + "\n", encoding="utf-8")

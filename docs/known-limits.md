@@ -2644,9 +2644,12 @@ gibt, der Umgang damit.
   Allowlist, erlaubt `verify` jede Änderung unter `app/`. `fix-task` nimmt solche Pfade an.
 - **Bricht ein Löschen der Sperre mit `OSError` ab** (Windows, Datei offen), endet der Befehl mit
   Exit 1 und der rohen Meldung, statt zu warten.
-- **`fix-task` nimmt nur die Dateien der Funde in die Allowlist, nicht die Testdatei,** obwohl
-  die Akzeptanz „mit Test belegt“ verlangt. Von Hand in die Markdown-Allowlist und in den
-  JSON-Block am Ende eintragen; `verify` liest den Block.
+- **Die Testdatei fehlt in der Allowlist von `fix-task` noch in drei Fällen** (seit 2026-12-20
+  kommen die Testdateien der betroffenen Tasks sonst mit): keine Task in `gate.json` nennt die
+  Datei des Funds (etwa ein Aufrufer); `gate.json` stammt aus `generate --tasks …` und enthält
+  die Task nicht; der Testpfad passt nicht auf `TEST_PATH_RE` (etwa `FooTest.java` außerhalb
+  von `test/`). Dann von Hand in die Markdown-Allowlist und in den JSON-Block am Ende
+  eintragen; `verify` liest den Block.
 
 **Evals und Messung**
 

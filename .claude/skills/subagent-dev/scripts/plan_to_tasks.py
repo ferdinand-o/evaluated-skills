@@ -2062,6 +2062,15 @@ def _fix_criterion(triage, row: dict, raw: dict, finding: dict) -> str:
     return f"Jetzt beheben — {where}: roter Test, dann behoben{suffix}"
 
 
+def _entry_covers(entry: str, path: str) -> bool:
+    """Derselbe Pfad, oder `path` liegt unter dem Ordner bzw. Muster `entry`. Enger als
+    `_paths_overlap`: Ein Suffix-Treffer (`pkg/util.py` zu `util.py`) gibt keine Schreibrechte."""
+    parts = _normalize_parts(entry)
+    if any(c in seg for seg in parts for c in GLOB_CHARS):
+        parts = _glob_root(parts)
+    return bool(parts) and _normalize_parts(path)[:len(parts)] == parts
+
+
 def _affected_test_files(gate: dict, paths: list[str]) -> list[str]:
     """Testdateien der Tasks aus `gate.json`, deren Dateien die Funde berühren: Ohne sie ist
     der verlangte rote Test nicht schreibbar. Einträge, die `_repo_path` ablehnt (Ordner,
@@ -2069,7 +2078,7 @@ def _affected_test_files(gate: dict, paths: list[str]) -> list[str]:
     found, root = [], _fix_root()
     for task in gate.get("tasks", []):
         files = task.get("files", [])
-        if not any(_paths_overlap(own, p) for own in files for p in paths):
+        if not any(_entry_covers(own, p) for own in files for p in paths):
             continue
         for entry in filter(_is_test_path, files):
             try:

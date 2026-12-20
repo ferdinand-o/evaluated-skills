@@ -33,9 +33,9 @@ nur liest und mit Haiku laufen darf; unter dem Namen der Task selbst würde er g
 >    `erledigt`, `fehlt` oder `nicht prüfbar`:
 >    - `erledigt` braucht einen Beleg: `Datei:Zeile` aus dem Diff (Zeilennummer der neuen
 >      Fassung), bei einem Commit-Step den Hash aus den Commits.
->    - `nicht prüfbar` ist nur ein Step, der allein etwas ausführt (Test oder Befehl laufen
->      lassen, Rot oder Grün sehen) und keine Änderung an einer Datei verlangt. Nenne, was
->      auszuführen war.
+>    - `nicht prüfbar` ist nur ein Step, der allein einen Test oder Prüfbefehl laufen lässt
+>      (auch Rot oder Grün sehen) und nichts verändern soll. Nenne, was auszuführen war. Ein
+>      Step, der etwas bewirken soll (Migration anwenden, Tag setzen), zählt nicht dazu.
 >    - `fehlt` ist jeder andere Step ohne Beleg, auch ein Commit-Step ohne Commit. Nenne, was
 >      der Step verlangt und nicht vorkommt.
 > 2. Liste jede Änderung im Diff, die zu keinem Step gehört, mit `Datei:Zeile` und einem
@@ -63,7 +63,9 @@ Die Arten heißen wörtlich wie in `collect_hints`; sie ändern das Verdikt nie.
 
 Fehlt ein Step, ist die Vertragsprüfung durchgefallen: die Task fixt im selben Worktree
 (höchstens zwei Runden, dann Opus bzw. Eskalation, siehe SKILL.md). `nicht prüfbar` löst
-keine Fix-Runde aus und gilt nicht als erledigt: Die Übergabe nennt die Zahl. Änderungen
+keine Fix-Runde aus und gilt nicht als erledigt: Die Übergabe nennt die Zahl. Hat eine Task
+nur `nicht prüfbar`-Steps (etwa `Verifikation`), ist damit nichts belegt: Der Hauptagent führt
+die genannten Befehle selbst aus und nennt das Ergebnis. Änderungen
 ohne Bezug und Hinweise stehen in der Übergabe; allein lösen sie keine Fix-Runde aus.
 
 ## Beispiel
