@@ -1378,6 +1378,9 @@ hat ein falsches Ergebnis geliefert; sie kosten Aufmerksamkeit, nicht Korrekthei
   obwohl Log und Commit vorhanden sind. Das ist Rauschen des Prüfers (Haiku), nicht ein
   fehlender Step. Umgang: den Befund gegen Log und `git log` abgleichen; die volle Suite läuft
   nach dem Merge, nicht in der Task.
+  **Geändert 2026-12-20:** Reine Ausführungs-Steps stehen als `nicht prüfbar`, Commit-Steps
+  werden gegen `git log` belegt. Offen bleibt: Ob vor dem Grün wirklich Rot war, prüft die
+  Vertragsprüfung nicht.
 - **Ein Interface mit Datenartefakt braucht `token:`.** Eine Task, die eine Datei oder ein
   Schema erzeugt, das spätere Tasks lesen, ohne ein Symbol zu liefern, wird sonst
   `interfaces_unknown` und bekommt weder M1 noch C1. Umgang: das Artefakt als
@@ -2707,9 +2710,12 @@ gibt, der Umgang damit.
   Allowlist, erlaubt `verify` jede Änderung unter `app/`. `fix-task` nimmt solche Pfade an.
 - **Bricht ein Löschen der Sperre mit `OSError` ab** (Windows, Datei offen), endet der Befehl mit
   Exit 1 und der rohen Meldung, statt zu warten.
-- **`fix-task` nimmt nur die Dateien der Funde in die Allowlist, nicht die Testdatei,** obwohl
-  die Akzeptanz „mit Test belegt“ verlangt. Von Hand in die Markdown-Allowlist und in den
-  JSON-Block am Ende eintragen; `verify` liest den Block.
+- **Die Testdatei fehlt in der Allowlist von `fix-task` noch in drei Fällen** (seit 2026-12-20
+  kommen die Testdateien der betroffenen Tasks sonst mit): keine Task in `gate.json` nennt die
+  Datei des Funds (etwa ein Aufrufer); `gate.json` stammt aus `generate --tasks …` und enthält
+  die Task nicht; der Testpfad passt nicht auf `TEST_PATH_RE` (etwa `FooTest.java` außerhalb
+  von `test/`). Dann von Hand in die Markdown-Allowlist und in den JSON-Block am Ende
+  eintragen; `verify` liest den Block.
 
 **Evals und Messung**
 

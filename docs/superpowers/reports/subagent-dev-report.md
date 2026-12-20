@@ -767,3 +767,22 @@ Gemessen am 2026-12-06 unter Windows auf dem Branch `claude/spec-30-plan-regeln-
 - **Evals: ein Lauf je Seite, Fixtures verraten den Ausgang.** Je Eval ein Lauf mit und einer ohne Skill, keine Streuung gemessen. Die `README.md` jeder Fixture nennt den erwarteten Ausgang, und `checkpoint-due-by-size` ohne Skill fand das Repo-Skript außerhalb des Workspace und bestand damit ohne Baseline (Isolation, siehe `docs/known-limits.md`). Die Sichtbarkeitsprüfung des Runners erkennt die Plugin-Skill `evaluated-dev:subagent-dev` nicht als `subagent-dev`. Kein Judge-Lauf, alle Assertions mechanisch.
 - **Grenzwerte (E8) nicht variiert:** 400 Zeilen, fünf Dateien und zwei Abnehmer wurden nicht gegen andere Werte gemessen; `MAX_FIX_ROUNDS` ist keine Konstante im Skript.
 - **Tokens im `usage`-Block:** bei `/code-review` durchgängig 0; gemessen wurde über `modelUsage`.
+
+## Änderung 2026-12-20: Vertragsprüfung und Allowlist der Fix-Task
+
+Aus einem Testlauf bis zum finalen Prüfpunkt (Wegwerf-Repo, 4 Code-Tasks): Die
+Vertragsprüfung meldete bei jeder Code-Task fehlende Steps (Rot/Grün sehen), und die
+Fix-Task verlangte einen roten Test, ohne die Testdatei in der Allowlist zu haben.
+
+- Vertragsprüfung: dritter Stand `nicht prüfbar`, Commit-Steps gegen `git log`.
+- `fix-task`: Testdateien der betroffenen Tasks kommen in die Allowlist.
+- Gemessen: neuer Test (rot, dann grün); Haiku an einer Task des Testlaufs: 0 fehlend,
+  2 nicht prüfbar; mit zusätzlichem, nicht erledigtem Step 6: 1 fehlend, 2 nicht prüfbar.
+  Eval `triage-fixes-only-proven-findings` bestanden.
+
+### Was nicht gemessen wurde
+
+- Die Haiku-Prüfung ist je Fall einmal gelaufen (Stichprobe), an einer Task.
+- Kein Eval deckt die Vertragsprüfung ab; die übrigen 13 Evals liefen nicht, der
+  Baseline-Lauf ohne Skill auch nicht.
+- Die neue Allowlist wurde nicht mit einem Fix-Agenten durchgespielt.

@@ -2178,6 +2178,45 @@ def test_fix_task_model_is_highest_of_affected_tasks_and_command(tmp_path):
     assert _fix_cli(verdicts, out) == 0
 
 
+def test_fix_task_allows_test_files_of_affected_tasks(tmp_path, monkeypatch):
+    """Ohne die Testdatei der betroffenen Task ist der verlangte rote Test nicht schreibbar.
+    Ordner und Muster aus `gate.json` kommen nicht mit, fremde Tasks auch nicht, und die
+    Testdatei hebt das Modell nicht an."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "tests" / "data").mkdir(parents=True)
+    out = tmp_path / "tasks"
+    out.mkdir()
+    (out / "gate.json").write_text(json.dumps({"tasks": [
+        {"id": 1, "files": ["src/a.py", "./tests/test_a.py", "tests/", "tests/data", "tests/test_*.py", "docs/a.md"],
+         "model": "sonnet"},
+        {"id": 2, "files": ["src/b.py", "tests/test_b.py"], "model": "sonnet"},
+        {"id": 3, "files": ["tests/test_a.py"], "model": "opus"}]}), encoding="utf-8")
+    verdicts = _write_rows(tmp_path / "v.jsonl", [_verdict("F1", "src/a.py", "bestätigt")])
+    block = ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))
+    assert block["allowlist"] == ["src/a.py", "tests/test_a.py"]
+    assert block["model"] == "sonnet"
+
+
+def test_fix_task_test_files_need_the_same_path_or_folder(tmp_path, monkeypatch):
+    """`util.py` in der Wurzel ist nicht `pkg/util.py`: Ein Suffix-Treffer gibt keine
+    Schreibrechte auf fremde Tests; ein Ordner oder Muster der Task deckt weiter ab."""
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "tasks"
+    out.mkdir()
+    (out / "gate.json").write_text(json.dumps({"tasks": [
+        {"id": 1, "files": ["pkg/util.py", "pkg/tests/test_util.py"], "model": "sonnet"},
+        {"id": 2, "files": ["src/", "tests/test_src.py"], "model": "sonnet"},
+        {"id": 3, "files": ["lib/*.py", "tests/test_lib.py"], "model": "sonnet"}]}), encoding="utf-8")
+
+    def allowlist(path):
+        verdicts = _write_rows(tmp_path / "v.jsonl", [_verdict("F1", path, "bestätigt")])
+        return ptt.parse_task_machine_block(_fix_all(verdicts, out).read_text(encoding="utf-8"))["allowlist"]
+
+    assert allowlist("util.py") == ["util.py"]
+    assert allowlist("src/a.py") == ["src/a.py", "tests/test_src.py"]
+    assert allowlist("lib/b.py") == ["lib/b.py", "tests/test_lib.py"]
+
+
 def test_fix_task_without_actionable_findings_writes_nothing(tmp_path):
     verdicts = tmp_path / "v.jsonl"
     verdicts.write_text(json.dumps(_verdict("F3", "src/c.py", "widerlegt")) + "\n", encoding="utf-8")
